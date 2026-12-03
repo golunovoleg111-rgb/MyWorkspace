@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "MyWorkspace Scanner Bridge",
+  "description": "Сбор складских снимков в авторизованной вкладке Scanner",
+  "version": "0.1.0",
+  "permissions": ["scripting"],
+  "optional_host_permissions": ["https://*/*"],
+  "action": { "default_title": "Scanner Bridge" },
+  "background": { "service_worker": "open.js" }
+}

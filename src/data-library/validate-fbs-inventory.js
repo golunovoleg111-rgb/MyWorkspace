@@ -1,6 +1,6 @@
 const WORKING_ZONES = new Set(['office', 'warehouse2']);
 const KNOWN_ZONES = new Set([...WORKING_ZONES, 'reserve']);
-const INCOMPLETE_STATUSES = new Set(['interrupted', 'partial', 'running', 'failed', 'cancelled']);
+const INCOMPLETE_STATUSES = new Set(['interrupted', 'partial', 'running', 'failed', 'cancelled', 'stopped']);
 const ROOT_ARRAYS = ['boxes', 'details', 'replenishment', 'errors', 'previous_errors', 'resume_runs'];
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);

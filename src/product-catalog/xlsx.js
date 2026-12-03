@@ -164,7 +164,8 @@ function worksheet(text, name, shared) {
     }
     rows.set(number, columns);
   }
-  return { name, rows, merged: Boolean(child(root, 'mergeCells')?.children.length) };
+  const merges = (child(root, 'mergeCells')?.children ?? []).map(item => item.attrs.ref ?? '');
+  return { name, rows, merges, merged: merges.length > 0 };
 }
 
 export function readXlsxWorkbook(input) {
@@ -194,7 +195,7 @@ export function readXlsxWorkbook(input) {
     if (!relation.Type?.endsWith('/worksheet')) continue;
     const path = relation.Target?.startsWith('/') ? relation.Target.slice(1) : 'xl/' + relation.Target;
     if (!/^xl\/worksheets\/[\w.-]+\.xml$/.test(path) || !sheet.attrs.name) fail('Неподдерживаемый путь листа XLSX.');
-    parsed.push(worksheet(parts.get(path), sheet.attrs.name, shared));
+    parsed.push({ ...worksheet(parts.get(path), sheet.attrs.name, shared), visible: !sheet.attrs.state || sheet.attrs.state === 'visible' });
   }
   if (!parsed.length) fail('В книге XLSX нет листов данных.');
   return parsed;

@@ -1,3 +1,5 @@
+import { inspectFbsInventory } from './validate-fbs-inventory.js';
+import { WB_FBO_STOCK, WB_FBS_ORDERS, inspectWbWorkbook } from '../web-edition/wb-reports.js';
 import { validateFbsInventory } from './validate-fbs-inventory.js';
 import { inspectProductCatalog, PRODUCT_CATALOG } from '../product-catalog/catalog.js';
 import {
@@ -9,6 +11,8 @@ const validators = new Map([
   [FBS_INVENTORY, validateFbsInventory],
   [PRODUCT_CATALOG, bytes => inspectProductCatalog(bytes).report],
   [FBS_ZONE_STOCK, (bytes, options) => inspectStockReport(bytes, FBS_ZONE_STOCK, options).report],
+  [WB_FBO_STOCK, bytes => inspectWbWorkbook(bytes, WB_FBO_STOCK).report],
+  [WB_FBS_ORDERS, bytes => inspectWbWorkbook(bytes, WB_FBS_ORDERS).report],
   [WB_FBS_STOCK, bytes => inspectStockReport(bytes, WB_FBS_STOCK).report],
 ]);
 
@@ -51,6 +55,22 @@ export function createReportRegistry(storage) {
         throw new Error(`Конфликт назначения зоны. Этот файл уже закреплён за зоной «${originalZone}», выбрана зона «${ZONE_NAMES[zone]}».`);
       }
       return saved;
+    },
+    async inspect(report) {
+      const file = await this.getOriginal(report);
+      const bytes = await file.arrayBuffer();
+      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+      if (hash !== report.sha256) throw new Error('Контрольная сумма оригинала изменилась.');
+      switch (report.source_type) {
+        case FBS_INVENTORY: return inspectFbsInventory(bytes);
+        case PRODUCT_CATALOG: return inspectProductCatalog(bytes, report);
+        case FBS_ZONE_STOCK:
+        case WB_FBS_STOCK: return inspectStockReport(bytes, report.source_type, report);
+        case WB_FBS_ORDERS:
+        case WB_FBO_STOCK: return inspectWbWorkbook(bytes, report.source_type, report);
+        default: throw new Error('Неизвестный тип отчёта.');
+      }
     },
     async getOriginal(report) {
       const original = await storage.readOriginal(report.original_ref);

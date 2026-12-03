@@ -133,3 +133,21 @@
   .library-filters, .library-filters label { width: 100%; }
   .library-diagnostic-counts dt { overflow-wrap: anywhere; }
 }
+
+.library-import { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.library-import label, .library-catalog-preview label { color: var(--muted); font-size: .8125rem; }
+.library-import select, .library-catalog-preview input {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--canvas);
+  color: var(--text);
+  font: inherit;
+  font-size: .875rem;
+}
+.library-catalog-preview { display: grid; gap: 8px; min-width: 0; border-top: 1px solid var(--border); padding-top: 12px; }
+.library-catalog-preview h3 { margin: 0; font-size: .975rem; }
+.library-catalog-preview label { display: grid; gap: 5px; width: min(100%, 380px); }
+.library-catalog-table td:not(:first-child) { white-space: normal; }

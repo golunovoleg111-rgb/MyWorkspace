@@ -1,6 +1,8 @@
 import './library.css';
 import { createIndexedDbStorage } from './indexeddb-storage.js';
 import { createReportRegistry } from './report-registry.js';
+import { PRODUCT_CATALOG } from '../product-catalog/catalog.js';
+import { mountCatalogPreview } from '../product-catalog/catalog-view.js';
 
 const STATUS = {
   ACCEPTED: 'Структурные проверки пройдены',
@@ -14,6 +16,16 @@ const METRICS = {
   stored: 'Записи stored',
   picked: 'Записи picked',
   replenishment: 'Ответы о пополнении',
+};
+const CATALOG_METRICS = {
+  rows: 'Строки',
+  unique_barcodes: 'Уникальные баркоды',
+  unique_chrt_ids: 'Уникальные chrt_id',
+  unique_seller_articles: 'Артикулы продавца',
+  unique_nm_ids: 'Артикулы WB',
+  duplicate_rows: 'Дубли связей',
+  conflicts: 'Конфликтные строки',
+  incomplete_rows: 'Неполные строки',
 };
 const ISSUE_LABEL = { error: 'Ошибка', incomplete: 'Неполнота', warning: 'Предупреждение' };
 const number = new Intl.NumberFormat('ru-RU');
@@ -61,10 +73,15 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
   root.insertAdjacentHTML('beforeend', `
     <div class="library-workspace">
       <header class="page-heading library-heading">
-        <div><h1>Библиотека</h1><p>Импорт и проверка исходных выгрузок склада FBS Scanner.</p></div>
+        <div><h1>Библиотека</h1><p>Импорт и проверка отчётов FBS Scanner и каталогов номенклатуры.</p></div>
         <div class="library-import">
+          <label for="library-source-type">Тип импорта</label>
+          <select id="library-source-type" data-library-source-type>
+            <option value="FBS_INVENTORY">FBS Scanner (.json)</option>
+            <option value="PRODUCT_CATALOG">Номенклатура (.xlsx)</option>
+          </select>
           <button type="button" class="primary-action" data-library-import disabled>Импортировать файл</button>
-          <input type="file" accept=".json,application/json" hidden aria-label="JSON-файл FBS Scanner" data-library-file>
+          <input type="file" accept=".json,application/json" hidden aria-label="Исходный файл отчёта" data-library-file>
         </div>
       </header>
       <p class="library-local"><svg aria-hidden="true"><use href="#icon-folder"/></svg>
@@ -94,6 +111,7 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
   const find = name => root.querySelector(`[data-library-${name}]`);
   const picker = find('file');
   const importButton = find('import');
+  const sourceType = find('source-type');
   const list = find('list');
   const count = find('count');
   const search = find('search');
@@ -118,7 +136,7 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     count.textContent = loadFailed ? '' : `Показано ${number.format(filtered.length)} из ${number.format(reports.length)}`;
     list.replaceChildren();
     if (!filtered.length) {
-      let empty = 'Отчётов пока нет. Импортируйте JSON-файл FBS Scanner.';
+      let empty = 'Отчётов пока нет. Выберите тип импорта и загрузите файл.';
       if (loadFailed) empty = 'Список отчётов недоступен.';
       else if (query || filter.value) empty = 'По заданным условиям отчёты не найдены.';
       list.append(node('p', empty, 'library-empty'));
@@ -148,7 +166,9 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
       name.append(open, node('small', report.source_type, 'library-source'));
       row.insertCell().append(statusBadge(report.validation_status));
       row.insertCell().append(date(report.imported_at));
-      row.insertCell().append(date(report.started_at, true));
+      row.insertCell().append(report.source_type === PRODUCT_CATALOG
+        ? node('span', 'Дата исходных данных неизвестна')
+        : date(report.started_at, true));
     }
     wrap.append(table);
     list.append(wrap);
@@ -193,21 +213,24 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     });
     heading.append(info, original);
 
+    const isCatalog = report.source_type === PRODUCT_CATALOG;
     const facts = node('dl', null, 'library-facts');
     facts.append(
       pair('Источник', report.source_type),
       pair('Версия формата', report.format_version ?? '—'),
       pair('Размер', `${number.format(report.size_bytes)} байт`),
       pair('Дата импорта', date(report.imported_at)),
-      pair('Начало выгрузки', date(report.started_at, true)),
-      pair('Завершение выгрузки', date(report.finished_at, true)),
+      ...(isCatalog ? [pair('Исходные данные', 'Дата исходных данных неизвестна')] : [
+        pair('Начало выгрузки', date(report.started_at, true)),
+        pair('Завершение выгрузки', date(report.finished_at, true)),
+      ]),
       pair('ID отчёта', report.report_id, 'library-identity'),
       pair('SHA-256', report.sha256, 'library-identity'),
     );
 
     const { validation } = report;
     const metrics = node('dl', null, 'library-metrics');
-    for (const [field, label] of Object.entries(METRICS)) {
+    for (const [field, label] of Object.entries(isCatalog ? CATALOG_METRICS : METRICS)) {
       const value = validation.stats[field];
       metrics.append(pair(label, value == null ? '—' : number.format(value)));
     }
@@ -233,11 +256,26 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
       }
       results.append(diagnostics);
     }
-    results.append(node('p', 'ACCEPTED подтверждает прохождение структурных проверок. Актуальность остатков, физическая ревизия и возможность обновления Wildberries требуют отдельного подтверждения.', 'library-note'));
+    results.append(node('p', isCatalog
+      ? 'ACCEPTED подтверждает структуру каталога. Полнота и свежесть ассортимента, активность карточек и доступность продажи требуют отдельного подтверждения.'
+      : 'ACCEPTED подтверждает прохождение структурных проверок. Актуальность остатков, физическая ревизия и возможность обновления Wildberries требуют отдельного подтверждения.', 'library-note'));
     card.replaceChildren(heading, downloadError, facts, metrics, results);
     card.hidden = false;
+    if (isCatalog && report.validation_status === 'ACCEPTED') {
+      const preview = node('section', null, 'library-catalog-preview');
+      card.append(preview);
+      mountCatalogPreview(preview, report, registry);
+    }
   }
 
+  function updateFileType() {
+    picker.accept = sourceType.value === PRODUCT_CATALOG
+      ? '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      : '.json,application/json';
+  }
+
+  sourceType.addEventListener('change', updateFileType);
+  updateFileType();
   importButton.addEventListener('click', () => picker.click());
   picker.addEventListener('change', async () => {
     const [file] = picker.files;
@@ -245,10 +283,11 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     if (!file || importing) return;
     importing = true;
     importButton.disabled = true;
+    sourceType.disabled = true;
     message(alert, '');
     message(feedback, 'Проверяем файл и сохраняем оригинал…');
     try {
-      const { report, duplicate } = await registry.importFile(file);
+      const { report, duplicate } = await registry.importFile(file, sourceType.value);
       if (loadFailed) {
         try {
           reports = await registry.list();
@@ -265,6 +304,7 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
       message(alert, showError(error, 'Не удалось импортировать файл.'));
     } finally {
       importing = false;
+      sourceType.disabled = false;
       importButton.disabled = false;
     }
   });

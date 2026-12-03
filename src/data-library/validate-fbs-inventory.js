@@ -11,14 +11,33 @@ const nullableText = value => value === null || text(value);
 const mixFlag = value => value === 0 || value === 1;
 const boolean = value => typeof value === 'boolean';
 
-function timestamp(value) {
-  if (!text(value)) return false;
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
-  if (!match || !Number.isFinite(Date.parse(value))) return false;
-  const [, year, month, day, hours, minutes, seconds] = match;
+function dateParts(value) {
+  return text(value) && /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$/.exec(value);
+}
+
+function validCalendar(parts) {
+  const [, year, month, day, hours, minutes, seconds] = parts;
   const midnight = new Date(`${year}-${month}-${day}T00:00:00Z`);
   return midnight.getUTCDate() === Number(day) && hours < 24 && minutes < 60 && seconds < 60;
 }
+
+function timestamp(value) {
+  const parts = dateParts(value);
+  return Boolean(parts?.[8] && value[10] === 'T' && validCalendar(parts) && Number.isFinite(Date.parse(value)));
+}
+
+function itemDate(value) {
+  const parts = dateParts(value);
+  if (!parts) return { kind: 'unknown' };
+  if (!validCalendar(parts)) return { kind: 'invalid' };
+  const [, year, month, day, hours, minutes, seconds, fraction = '', offset] = parts;
+  const second = `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`;
+  if (!offset) return { kind: 'civil', second, fraction: fraction.replace(/0+$/, '') };
+  const instant = Date.parse(second + offset);
+  if (!Number.isFinite(instant)) return { kind: 'invalid' };
+  return { kind: 'instant', second: instant, fraction: fraction.replace(/0+$/, '') };
+}
+
 
 const BOX_FIELDS = {
   id: integer, qr_code: key, label: text, status: key, zone: key, is_mix: mixFlag,
@@ -36,11 +55,16 @@ const ITEM_FIELDS = {
 const RESERVE_FIELDS = { label: text, qr_code: key, qty: integer };
 
 export function validateFbsInventory(bytes) {
+  return inspectFbsInventory(bytes).report;
+}
+
+export function inspectFbsInventory(bytes) {
   const issues = new Map();
   const stats = { boxes: null, details: null, items: null, stored: null, picked: null, replenishment: null };
   let formatVersion = null;
   let startedAt = null;
   let finishedAt = null;
+  let raw;
 
   function add(severity, code, message, path, count = 1) {
     if (!issues.has(code)) issues.set(code, { severity, code, message, count: 0, samples: [] });
@@ -54,10 +78,14 @@ export function validateFbsInventory(bytes) {
     const count = severity => diagnostics.reduce((sum, issue) => sum + (issue.severity === severity ? issue.count : 0), 0);
     const error_count = count('error');
     const incomplete_count = count('incomplete');
+    const status = error_count ? 'QUARANTINE' : incomplete_count ? 'PARTIAL' : 'ACCEPTED';
     return {
-      format_version: formatVersion, started_at: startedAt, finished_at: finishedAt,
-      validation_status: error_count ? 'QUARANTINE' : incomplete_count ? 'PARTIAL' : 'ACCEPTED',
-      validation: { stats, error_count, incomplete_count, warning_count: count('warning'), diagnostics },
+      data: status === 'ACCEPTED' ? raw : null,
+      report: {
+        format_version: formatVersion, started_at: startedAt, finished_at: finishedAt,
+        validation_status: status,
+        validation: { stats, error_count, incomplete_count, warning_count: count('warning'), diagnostics },
+      },
     };
   }
 
@@ -82,7 +110,33 @@ export function validateFbsInventory(bytes) {
     }
   }
 
-  let raw;
+  function checkItemHistory(item, path) {
+    if ((item.status === 'stored' && item.removed_at !== null)
+        || (item.status === 'picked' && !item.removed_at?.trim())) {
+      add('error', 'ITEM_REMOVAL_STATUS_CONFLICT', 'Дата изъятия не согласуется со статусом stored или picked.', `${path}.removed_at`);
+    }
+
+    function readDate(field) {
+      if (item[field] === null) return null;
+      const parsed = itemDate(item[field]);
+      if (parsed.kind === 'invalid') {
+        add('error', 'INVALID_ITEM_DATE', 'В истории изделия указана невозможная дата или время.', `${path}.${field}`);
+      } else if (parsed.kind === 'unknown') {
+        add('warning', 'UNKNOWN_ITEM_DATE_FORMAT', 'Формат даты изделия не подтверждён.', `${path}.${field}`);
+      }
+      return parsed;
+    }
+
+    const added = readDate('added_at');
+    const removed = readDate('removed_at');
+    if (!removed || [added, removed].some(date => date.kind === 'invalid' || date.kind === 'unknown')) return;
+    if (added.kind !== removed.kind) {
+      add('warning', 'ITEM_DATE_OFFSET_UNKNOWN', 'Даты поступления и изъятия нельзя сравнить: только у одной указан часовой пояс.', `${path}.removed_at`);
+    } else if (removed.second < added.second || (removed.second === added.second && removed.fraction < added.fraction)) {
+      add('error', 'ITEM_DATES_REVERSED', 'Дата изъятия предшествует дате поступления.', `${path}.removed_at`);
+    }
+  }
+
   try {
     raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
@@ -112,6 +166,11 @@ export function validateFbsInventory(bytes) {
     add('incomplete', 'EXPORT_INCOMPLETE', 'Выгрузка не помечена как завершённая.', 'status');
   } else if (key(raw.status) && raw.status !== 'completed') {
     add('error', 'UNKNOWN_EXPORT_STATUS', 'Неизвестный статус выгрузки.', 'status');
+  }
+
+  if (raw.status === 'completed' && raw.selected_count === 0
+      && [raw.boxes, raw.details, raw.replenishment].every(rows => Array.isArray(rows) && rows.length === 0)) {
+    add('incomplete', 'EMPTY_EXPORT_UNCONFIRMED', 'Пустая выгрузка не подтверждает, что склад пуст.', 'boxes');
   }
 
   if (!startedAt) add('error', 'INVALID_STARTED_AT', 'Требуется дата начала с часовым поясом.', 'started_at');
@@ -211,6 +270,7 @@ export function validateFbsInventory(bytes) {
           add('error', 'DUPLICATE_ITEM_ID', 'ID записи изделия повторяется в одной организации.', `${itemPath}.id`);
         }
         itemIds?.add(item.id);
+        checkItemHistory(item, itemPath);
         if (item.status === 'stored') stored++;
         else if (item.status === 'picked') picked++;
         else add('error', 'UNKNOWN_ITEM_STATUS', 'Неизвестный статус записи изделия.', `${itemPath}.status`);
@@ -260,7 +320,16 @@ export function validateFbsInventory(bytes) {
       if (data.empty || 'barcode' in data || 'reserves' in data) {
         if (fields(data, { barcode: text, reserves: Array.isArray }, dataPath)) {
           data.reserves.forEach((reserve, reserveIndex) => {
-            fields(reserve, RESERVE_FIELDS, `${dataPath}.reserves[${reserveIndex}]`);
+            const reservePath = `${dataPath}.reserves[${reserveIndex}]`;
+            if (!fields(reserve, RESERVE_FIELDS, reservePath)) return;
+            const target = boxes.get(reserve.qr_code)?.box;
+            if (!target) {
+              add('error', 'UNKNOWN_RESERVE_QR', 'QR резервной ячейки отсутствует в общей базе.', `${reservePath}.qr_code`);
+            } else if (target.zone !== 'reserve') {
+              add('error', 'RESERVE_ZONE_MISMATCH', 'Рекомендация ссылается на ячейку вне резервной зоны.', `${reservePath}.qr_code`);
+            } else if (!details.has(reserve.qr_code)) {
+              add('incomplete', 'RESERVE_DETAIL_MISSING', 'Отсутствует детализация резервной ячейки из рекомендации.', `${reservePath}.qr_code`);
+            }
           });
         }
       }

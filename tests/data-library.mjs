@@ -120,3 +120,68 @@ test('quantity fields use nonnegative safe integers', () => {
     has(result, 'INVALID_FIELD');
   }
 });
+
+test('completed empty export is partial until an empty warehouse can be confirmed', () => {
+  const raw = { ...inventory(), boxes: [], details: [], replenishment: [], selected_count: 0 };
+  const result = validate(raw);
+  assert.equal(result.validation_status, 'PARTIAL');
+  has(result, 'EMPTY_EXPORT_UNCONFIRMED');
+});
+
+test('stored with a removal date and picked without one are critical', () => {
+  const raw = inventory();
+  const [stored, picked] = raw.details[0].items;
+  stored.removed_at = picked.removed_at;
+  picked.removed_at = null;
+  const result = validate(raw);
+  assert.equal(result.validation_status, 'QUARANTINE');
+  assert.equal(result.validation.diagnostics.find(issue => issue.code === 'ITEM_REMOVAL_STATUS_CONFLICT').count, 2);
+});
+
+test('calendar errors and proven reverse ordering in item dates are critical', () => {
+  const raw = inventory();
+  const picked = raw.details[0].items[1];
+  picked.added_at = '2026-01-01T10:00:00+02:00';
+  picked.removed_at = '2026-01-01T09:00:00+03:00';
+  has(validate(raw), 'ITEM_DATES_REVERSED');
+  picked.removed_at = '2026-01-01T07:59:59.99999Z';
+  has(validate(raw), 'ITEM_DATES_REVERSED');
+  picked.removed_at = '2026-01-01T08:00:00Z';
+  assert.equal(validate(raw).validation_status, 'ACCEPTED');
+  picked.added_at = '2026-01-01 10:00:00';
+  picked.removed_at = '2026-01-01 09:59:59';
+  has(validate(raw), 'ITEM_DATES_REVERSED');
+  picked.removed_at = '2026-02-30 12:00:00';
+  has(validate(raw), 'INVALID_ITEM_DATE');
+});
+
+test('unconfirmed date formats and mixed timezone bases produce warnings', () => {
+  const raw = inventory();
+  const picked = raw.details[0].items[1];
+  picked.removed_at = '2026-01-01T01:00:00Z';
+  let result = validate(raw);
+  assert.equal(result.validation_status, 'ACCEPTED');
+  has(result, 'ITEM_DATE_OFFSET_UNKNOWN');
+  picked.removed_at = '01/02/2026 10:00';
+  result = validate(raw);
+  assert.equal(result.validation_status, 'ACCEPTED');
+  has(result, 'UNKNOWN_ITEM_DATE_FORMAT');
+});
+
+test('replenishment requires an existing reserve QR and a corresponding detail', () => {
+  const raw = inventory();
+  const reserve = raw.replenishment[0].data.reserves[0];
+  reserve.qr_code = 'TEST:UNKNOWN';
+  let result = validate(raw);
+  assert.equal(result.validation_status, 'QUARANTINE');
+  has(result, 'UNKNOWN_RESERVE_QR');
+  reserve.qr_code = raw.boxes[0].qr_code;
+  result = validate(raw);
+  assert.equal(result.validation_status, 'QUARANTINE');
+  has(result, 'RESERVE_ZONE_MISMATCH');
+  reserve.qr_code = raw.boxes[4].qr_code;
+  raw.details.pop();
+  result = validate(raw);
+  assert.equal(result.validation_status, 'PARTIAL');
+  has(result, 'RESERVE_DETAIL_MISSING');
+});

@@ -1,10 +1,11 @@
 import './workspace.css';
 import { renderStockCalculator } from './stock-calculator.js';
+import { mountDataLibrary } from './data-library/library-view.js';
 
 const sections = [
   { id: 'home', title: 'Главная', icon: 'home' },
   { id: 'analytics', title: 'Beltanee Analytics', icon: 'chart', description: 'Аналитический центр для отчётов, показателей и наблюдения за изменениями в работе компании.' },
-  { id: 'library', title: 'Библиотека', icon: 'folder', description: 'Единое место для корпоративных данных, справочников и рабочих документов.' },
+  { id: 'library', title: 'Библиотека', icon: 'folder' },
   { id: 'calculator', title: 'Калькулятор остатков', icon: 'calculator' },
   { id: 'apps', title: 'Приложения', icon: 'apps', description: 'Каталог корпоративных приложений и подключённых рабочих инструментов.' },
   { id: 'control', title: 'Центр управления', icon: 'control', description: 'Панель для наблюдения за рабочими процессами, фоновыми агентами и автоматизацией.' },
@@ -15,12 +16,15 @@ const nav = document.querySelector('#workspace-nav');
 const menu = document.querySelector('.menu-toggle');
 const home = document.querySelector('#home');
 const calculator = document.querySelector('#calculator');
+const library = document.querySelector('#library');
 const overview = document.querySelector('#section-overview');
 const sectionLabel = document.querySelector('#current-section');
 const overviewTitle = document.querySelector('#overview-title');
 const overviewIcon = document.querySelector('#overview-icon');
 const overviewDescription = document.querySelector('#overview-description');
+const views = { home, calculator, library };
 let calculatorReady = false;
+let libraryReady = false;
 
 const navLinks = sections.map(({ id, title, icon }) => {
   const link = document.createElement('a');
@@ -38,7 +42,7 @@ function setMenu(open) {
 function showSection(focusHeading = false) {
   const id = window.location.hash.slice(1);
   const section = sections.find(item => item.id === id) ?? sections[0];
-  const view = section.id === 'home' ? home : section.id === 'calculator' ? calculator : overview;
+  const view = views[section.id] ?? overview;
   if (view === overview) {
     overviewTitle.textContent = section.title;
     overviewIcon.setAttribute('href', '#icon-' + section.icon);
@@ -48,7 +52,11 @@ function showSection(focusHeading = false) {
     renderStockCalculator();
     calculatorReady = true;
   }
-  for (const candidate of [home, calculator, overview]) candidate.hidden = candidate !== view;
+  if (view === library && !libraryReady) {
+    mountDataLibrary(library);
+    libraryReady = true;
+  }
+  for (const candidate of [...Object.values(views), overview]) candidate.hidden = candidate !== view;
   for (const [index, link] of navLinks.entries()) {
     if (sections[index] === section) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');

@@ -151,3 +151,6 @@
 .library-catalog-preview h3 { margin: 0; font-size: .975rem; }
 .library-catalog-preview label { display: grid; gap: 5px; width: min(100%, 380px); }
 .library-catalog-table td:not(:first-child) { white-space: normal; }
+
+.library-zone { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.library-zone[hidden] { display: none; }

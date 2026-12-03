@@ -167,7 +167,7 @@ function worksheet(text, name, shared) {
   return { name, rows, merged: Boolean(child(root, 'mergeCells')?.children.length) };
 }
 
-export function readCatalogWorkbook(input) {
+export function readXlsxWorkbook(input) {
   const parts = unzipParts(input instanceof Uint8Array ? input : new Uint8Array(input));
   const types = parsePart(parts.get('[Content_Types].xml'), 'Types');
   if (!children(types, 'Override').some(node => node.attrs.PartName === '/xl/workbook.xml' && node.attrs.ContentType === XLSX_TYPE)) {
@@ -199,3 +199,5 @@ export function readCatalogWorkbook(input) {
   if (!parsed.length) fail('В книге XLSX нет листов данных.');
   return parsed;
 }
+
+export { readXlsxWorkbook as readCatalogWorkbook };

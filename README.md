@@ -4,7 +4,7 @@
 
 - **Главная** — быстрый доступ к FBS Сканеру, FBS Конвертеру, рабочим Google Таблицам и калькулятору.
 - **Калькулятор остатков** — расчёт по отчётам склада и заказов, сопоставление по баркодам или справочнику и экспорт в Excel. Файлы обрабатываются в браузере.
-- **Библиотека** — импорт FBS Scanner JSON 1.2 и каталога номенклатуры XLSX, проверка и скачивание оригиналов из локальной IndexedDB.
+- **Библиотека** — импорт FBS Scanner JSON 1.2 и каталога номенклатуры XLSX, остатков зоны Scanner и заявленных остатков WB FBS (XLSX), проверка и скачивание оригиналов из локальной IndexedDB.
 - **Beltanee Analytics** — складской обзор FBS по выбранной сохранённой выгрузке с повторной проверкой оригинала.
 - **Приложения, Центр управления, Настройки** — информационные экраны о назначении разделов.
 
@@ -19,7 +19,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 pnpm build
 node tests/stock-calculator.mjs
-node --test tests/data-library.mjs tests/fbs-snapshot.mjs tests/product-catalog.mjs
+node --test tests/data-library.mjs tests/fbs-snapshot.mjs tests/product-catalog.mjs tests/fbs-stock.mjs
 ```
 
 Автоматическое развёртывание сайта через GitHub Pages привязано к ветке `main`.
@@ -34,3 +34,5 @@ Node-модуле Playwright с установленным Chromium запуст
 `node tests/fbs-snapshot-browser.mjs` с теми же настройками.
 
 Для проверки импорта каталога и поиска запустите `node tests/product-catalog-browser.mjs`.
+
+Для браузерной проверки двух профилей остатков запустите `node tests/fbs-stock-browser.mjs`.

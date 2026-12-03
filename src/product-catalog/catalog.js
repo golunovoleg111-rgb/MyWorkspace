@@ -1,4 +1,5 @@
 import { readCatalogWorkbook } from './xlsx.js';
+import { identifier, present, text } from './xlsx-values.js';
 
 export const PRODUCT_CATALOG = 'PRODUCT_CATALOG';
 const SCHEMA_VERSION = 1;
@@ -9,40 +10,7 @@ const HEADERS = new Map([
 ]);
 const REQUIRED = [...HEADERS.values()].slice(0, 7);
 const KEYS = new Set(['chrt_id', 'seller_article', 'nm_id', 'size_raw', 'barcode']);
-const TEXT_TYPES = new Set(['str', 's', 'inlineStr']);
 const IDENTITY_FIELDS = ['brand', 'subject', 'seller_article', 'nm_id', 'size_raw'];
-
-function present(cell) {
-  return cell && (cell.formula || (cell.value !== null && cell.value.trim() !== ''));
-}
-
-function text(cell) {
-  return present(cell) && !cell.formula && TEXT_TYPES.has(cell.type) ? cell.value : null;
-}
-
-// Excel numbers are XML lexemes. Accept only integers that can be recovered
-// exactly without relying on Number or on a formatted cell display value.
-function integerLexeme(value) {
-  const match = /^\+?(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(value);
-  if (!match) return null;
-  const fraction = match[2] ?? match[3] ?? '';
-  const digits = ((match[1] ?? '') + fraction).replace(/^0+/, '');
-  const exponent = Number(match[4] ?? 0);
-  if (!digits) return '0';
-  if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 1024) return null;
-  const shift = exponent - fraction.length;
-  if (shift >= 0) return digits.length + shift <= 15 ? digits + '0'.repeat(shift) : null;
-  const end = digits.length + shift;
-  if (end < 1 || end > 15 || /[^0]/.test(digits.slice(end))) return null;
-  return digits.slice(0, end);
-}
-
-function identifier(cell) {
-  if (!present(cell) || cell.formula) return null;
-  if (cell.type === 'n') return integerLexeme(cell.value.trim());
-  const value = text(cell)?.trim();
-  return value && /^\d+$/.test(value) ? value : null;
-}
 
 function readValue(field, cell) {
   if (field === 'chrt_id' || field === 'nm_id') return identifier(cell);

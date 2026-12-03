@@ -1,6 +1,7 @@
 import './workspace.css';
 import { renderStockCalculator } from './stock-calculator.js';
 import { mountDataLibrary } from './data-library/library-view.js';
+import { mountControl, mountOperations, mountWebSettings } from './web-edition/web-view.js';
 import { mountFbsAnalytics } from './fbs-snapshot/analytics-view.js';
 
 const sections = [
@@ -24,7 +25,12 @@ const sectionLabel = document.querySelector('#current-section');
 const overviewTitle = document.querySelector('#overview-title');
 const overviewIcon = document.querySelector('#overview-icon');
 const overviewDescription = document.querySelector('#overview-description');
-const views = { home, calculator, library, analytics };
+const control = document.querySelector('#control');
+const settings = document.querySelector('#settings');
+const views = { home, calculator, library, analytics, control, settings };
+let refreshControl;
+let refreshOperations;
+let settingsReady = false;
 let calculatorReady = false;
 let libraryReady = false;
 let refreshAnalytics;
@@ -54,6 +60,11 @@ function showSection(focusHeading = false) {
   }
   if (view === calculator && !calculatorReady) {
     renderStockCalculator();
+    const integrated = document.createElement('a');
+    integrated.className = 'analytics-link';
+    integrated.href = '#control';
+    integrated.textContent = 'Из библиотеки · вечерний расчёт';
+    calculator.prepend(integrated);
     calculatorReady = true;
   }
   if (view === library && !libraryReady) {
@@ -61,8 +72,19 @@ function showSection(focusHeading = false) {
     libraryReady = true;
   }
   if (view === analytics && activeView !== analytics) {
-    refreshAnalytics ??= mountFbsAnalytics(analytics);
+    if (!refreshAnalytics) {
+      refreshAnalytics = mountFbsAnalytics(analytics);
+      refreshOperations = mountOperations(analytics);
+    } else refreshOperations();
     refreshAnalytics();
+  }
+  if (view === control && activeView !== control) {
+    if (!refreshControl) refreshControl = mountControl(control);
+    else refreshControl();
+  }
+  if (view === settings && !settingsReady) {
+    mountWebSettings(settings);
+    settingsReady = true;
   }
   activeView = view;
   for (const candidate of [...Object.values(views), overview]) candidate.hidden = candidate !== view;

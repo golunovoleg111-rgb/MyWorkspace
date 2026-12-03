@@ -1,3 +1,4 @@
+import { createLocalRuns, createRunLibraryLifecycle } from '../web-edition/run-storage.js';
 import { WB_FBO_STOCK, WB_FBS_ORDERS } from '../web-edition/wb-reports.js';
 import { mountReportPreview } from './report-preview.js';
 import './library.css';
@@ -141,6 +142,7 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     </div>
   `);
 
+  const lifecycle = createRunLibraryLifecycle(registry, createLocalRuns());
   const find = name => root.querySelector(`[data-library-${name}]`);
   const picker = find('file');
   const importButton = find('import');
@@ -260,7 +262,28 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
         original.disabled = false;
       }
     });
-    heading.append(info, original);
+    const actions = node('div', null, 'web-actions');
+    const remove = node('button', 'Удалить локальный отчёт', 'library-secondary');
+    remove.type = 'button';
+    remove.addEventListener('click', async () => {
+      if (!window.confirm('Удалить исходный файл и его карточку из этого браузера?')) return;
+      remove.disabled = true;
+      try {
+        await lifecycle.remove(report.report_id);
+        reports = reports.filter(item => item.report_id !== report.report_id);
+        if (activeReport?.report_id === report.report_id) {
+          activeReport = null;
+          card.replaceChildren();
+          card.hidden = true;
+          importButton.focus();
+        }
+        renderList();
+        message(feedback, 'Локальный отчёт удалён.');
+      } catch (error) { message(downloadError, error.message); }
+      finally { remove.disabled = false; }
+    });
+    actions.append(original, remove);
+    heading.append(info, actions);
 
     const isCatalog = report.source_type === PRODUCT_CATALOG;
     const isStock = isStockReport(report.source_type);
@@ -346,7 +369,7 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
         columns: isOrders
           ? [['seller_article', 'Артикул'], ['size_raw', 'Размер'], ['status_raw', 'Статус'], ['row', 'Строка XLSX']]
           : [['barcode', 'Баркод'], ['seller_article', 'Артикул'], ['rf_qty', 'РФ'], ['transit_customer', 'К получателям'],
-            ['transit_return', 'Возвраты'], ['tracked_qty', 'Условный итог'], ['excluded_qty', 'Вне РФ'], ['row', 'Строка XLSX']],
+            ['transit_return', 'Возвраты'], ['tracked_qty', 'Условный итог'], ['excluded_qty', 'Вне РФ'], ['stock_quality', 'Качество склада'], ['control_quality', 'Контроль J'], ['row', 'Строка XLSX']],
         async load() { return (await registry.inspect(report)).snapshot; },
       });
     }

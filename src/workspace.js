@@ -1,10 +1,11 @@
 import './workspace.css';
 import { renderStockCalculator } from './stock-calculator.js';
 import { mountDataLibrary } from './data-library/library-view.js';
+import { mountFbsAnalytics } from './fbs-snapshot/analytics-view.js';
 
 const sections = [
   { id: 'home', title: 'Главная', icon: 'home' },
-  { id: 'analytics', title: 'Beltanee Analytics', icon: 'chart', description: 'Аналитический центр для отчётов, показателей и наблюдения за изменениями в работе компании.' },
+  { id: 'analytics', title: 'Beltanee Analytics', icon: 'chart' },
   { id: 'library', title: 'Библиотека', icon: 'folder' },
   { id: 'calculator', title: 'Калькулятор остатков', icon: 'calculator' },
   { id: 'apps', title: 'Приложения', icon: 'apps', description: 'Каталог корпоративных приложений и подключённых рабочих инструментов.' },
@@ -17,14 +18,17 @@ const menu = document.querySelector('.menu-toggle');
 const home = document.querySelector('#home');
 const calculator = document.querySelector('#calculator');
 const library = document.querySelector('#library');
+const analytics = document.querySelector('#analytics');
 const overview = document.querySelector('#section-overview');
 const sectionLabel = document.querySelector('#current-section');
 const overviewTitle = document.querySelector('#overview-title');
 const overviewIcon = document.querySelector('#overview-icon');
 const overviewDescription = document.querySelector('#overview-description');
-const views = { home, calculator, library };
+const views = { home, calculator, library, analytics };
 let calculatorReady = false;
 let libraryReady = false;
+let refreshAnalytics;
+let activeView;
 
 const navLinks = sections.map(({ id, title, icon }) => {
   const link = document.createElement('a');
@@ -56,6 +60,11 @@ function showSection(focusHeading = false) {
     mountDataLibrary(library);
     libraryReady = true;
   }
+  if (view === analytics && activeView !== analytics) {
+    refreshAnalytics ??= mountFbsAnalytics(analytics);
+    refreshAnalytics();
+  }
+  activeView = view;
   for (const candidate of [...Object.values(views), overview]) candidate.hidden = candidate !== view;
   for (const [index, link] of navLinks.entries()) {
     if (sections[index] === section) link.setAttribute('aria-current', 'page');

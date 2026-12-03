@@ -1,5 +1,8 @@
+import { createCheckpointStore } from './checkpoint-store.js';
 import { validateFbsInventory } from './validate-fbs-inventory.js';
-import { BridgeError, collectBatch, createJob } from './engine.js';
+import {
+  BridgeError, collectBatch, createJob, inspectPoint, inspectScanner, limitedSnapshot, RATE_LIMIT_PAUSE_MS,
+} from './engine.js';
 
 const $ = id => document.getElementById(id);
 const form = $('settings');
@@ -7,30 +10,18 @@ const locked = task => navigator.locks.request('scanner-bridge', { ifAvailable: 
   if (!lock) throw new Error('В другой вкладке Bridge уже выполняется сбор.');
   return task();
 });
-const db = new Promise((resolve, reject) => {
-  const request = indexedDB.open('MyWorkspace.ScannerBridge', 1);
-  request.onupgradeneeded = () => request.result.createObjectStore('state');
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error);
-});
-async function state(key, value) {
-  const database = await db;
-  return new Promise((resolve, reject) => {
-    const tx = database.transaction('state', value === undefined ? 'readonly' : 'readwrite');
-    const store = tx.objectStore('state');
-    const request = value === undefined ? store.get(key) : store.put(value, key);
-    tx.oncomplete = () => resolve(request.result);
-    tx.onabort = () => reject(tx.error);
-    tx.onerror = () => reject(tx.error);
-  });
-}
+const { state, readJob, saveJob } = createCheckpointStore(indexedDB, IDBKeyRange);
 
 let config = await state('config');
 let pause = false;
 let active = false;
+let probe = null;
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const timestamp = () => new Date().toISOString();
 if (config) for (const [key, value] of Object.entries(config)) form.elements[key].value = value;
 
 async function refreshTabs() {
+  clearProbe();
   $('tabs').replaceChildren();
   if (!config) return;
   const tabs = await chrome.tabs.query({ url: config.origin + '/*' });
@@ -59,7 +50,15 @@ form.addEventListener('submit', event => {
   });
 });
 
-async function request(tabId, kind, qr) {
+async function request(tabId, kind, qr, { raw = false, stopped = () => false } = {}) {
+  const network = await state('recentRequest') ?? {};
+  if (network.retry > Date.now()) throw new BridgeError('RETRY_AFTER_PENDING');
+  const remaining = (network.started ?? 0) + 1000 - Date.now();
+  if (remaining > 0) await delay(remaining);
+  if (stopped()) throw new BridgeError('STOPPED');
+  const started = Date.now();
+  await state('recentRequest', { started });
+  if (stopped()) throw new BridgeError('STOPPED');
   const [result] = await chrome.scripting.executeScript({
     target: { tabId },
     args: [config.origin, kind, qr],
@@ -98,11 +97,13 @@ async function request(tabId, kind, qr) {
   if (reply.error) throw new BridgeError(reply.error, { transient: reply.transient });
   if (reply.status) {
     const retry = reply.retry && (/^\d+$/.test(reply.retry) ? Number(reply.retry) * 1000 : Date.parse(reply.retry) - Date.now());
+    const retryAfter = Number.isFinite(retry) && retry > 0 ? retry : RATE_LIMIT_PAUSE_MS;
+    if (reply.status === 429) await state('recentRequest', { started, retry: Date.now() + retryAfter });
     throw new BridgeError('HTTP_' + reply.status, {
-      transient: reply.status === 408 || reply.status >= 500, retryAfter: Number.isFinite(retry) ? Math.max(0, retry) : null,
+      transient: reply.status === 408 || reply.status >= 500, retryAfter: reply.status === 429 ? retryAfter : null,
     });
   }
-  if (kind === 'boxes' && config.envelope === 'boxes') return reply.data?.boxes;
+  if (!raw && kind === 'boxes' && config.envelope === 'boxes') return reply.data?.boxes;
   return reply.data;
 }
 
@@ -121,11 +122,12 @@ async function run(fresh) {
   await locked(async () => {
     if (!config || !$('tabs').value) throw new Error('Укажите адрес и выберите вкладку Scanner.');
     const tabId = Number($('tabs').value);
-    let job = await state('job');
+    let job = await readJob();
     if (fresh) {
+      if (!probe || probe.tabId !== tabId) throw new Error('Выполните PRECHECK для выбранной вкладки перед полным сбором.');
       if (job && !window.confirm('Заменить локальный checkpoint новым сбором? При необходимости сначала скачайте JSON.')) return;
       job = { ...createJob(config.scope, crypto.randomUUID(), new Date().toISOString()), origin: config.origin, envelope: config.envelope };
-      await state('job', job);
+      await saveJob(job);
     }
     if (!job || job.invalidated || job.phase === 'done' || job.scope !== config.scope
         || job.origin !== config.origin || job.envelope !== config.envelope) {
@@ -133,15 +135,14 @@ async function run(fresh) {
     }
     if (job.retry_not_before > Date.now()) throw new Error('Сайт попросил отложить повторный запрос.');
     if (!fresh && job.phase !== 'boxes') job.checkScopeOnResume = true;
-    if (!fresh && job.phase === 'recheck') job.cursor = 0;
     pause = false;
     active = true;
     try {
       do {
-        await collectBatch(job, (kind, qr) => request(tabId, kind, qr), {
+        await collectBatch(job, (kind, qr) => request(tabId, kind, qr, { stopped: () => pause }), {
           validate: value => validateFbsInventory(new TextEncoder().encode(JSON.stringify(value))).validation_status === 'ACCEPTED',
-          sleep: ms => new Promise(resolve => setTimeout(resolve, ms)), stopped: () => pause,
-          async save(value) { await state('job', value); progress(value); },
+          sleep: delay, stopped: () => pause,
+          async save(value) { await saveJob(value); progress(value); },
         });
       } while (!pause && !job.snapshot.errors.length && job.phase !== 'done');
       const error = job.snapshot.errors[0]?.code;
@@ -151,25 +152,82 @@ async function run(fresh) {
   });
 }
 
-function handle(task) { task().catch(error => { $('status').textContent = error.message; }); }
+function explain(error) {
+  const messages = {
+    HTTP_401: 'Войдите вручную во вкладке Scanner.', HTTP_403: 'Проверьте права во вкладке Scanner.',
+    HTTP_429: 'Scanner ограничил частоту. Выдержите Retry-After или 5 минут и повторите вручную.',
+    RETRY_AFTER_PENDING: 'Пауза после 429 ещё не закончилась.',
+    ACCOUNT_MISMATCH: 'Префикс QR не совпал с выбранной организацией.',
+    BOXES_ENVELOPE_UNVERIFIED: 'Форма списка не подтверждена. Сбор остановлен.',
+    LOGIN_OR_REDIRECT: 'Вкладка требует входа или ответ перенаправлен.',
+    POINT_NOT_IN_SCOPE: 'Выберите QR с движениями из проверенного списка.',
+  };
+  return messages[error.code] ?? error.message;
+}
+
+function handle(task) { task().catch(error => { $('status').textContent = explain(error); }); }
+
+function clearProbe() {
+  probe = null;
+  $('point-qr').replaceChildren();
+  $('point-qr').disabled = $('point').disabled = $('limited').disabled = true;
+}
+
+$('tabs').onchange = clearProbe;
+$('precheck').onclick = () => handle(() => locked(async () => {
+  clearProbe();
+  const tabId = Number($('tabs').value);
+  if (!config || !tabId) throw new Error('Укажите адрес и выберите вкладку Scanner.');
+  const startedAt = timestamp();
+  const inspected = await inspectScanner((kind, qr) => request(tabId, kind, qr, { raw: true }), config.scope);
+  if (inspected.envelope !== config.envelope) {
+    throw new Error(`Обнаружена форма ${inspected.envelope}. Подтвердите её в настройках и повторите PRECHECK.`);
+  }
+  probe = { ...inspected, tabId, startedAt, checkedAt: timestamp() };
+  const relevant = inspected.boxes.filter(box => box.total_added > 0 || box.remaining > 0);
+  $('point-qr').append(...relevant.map(box => new Option(`${box.zone} · ${box.qr_code}`, box.qr_code)));
+  $('point-qr').disabled = $('point').disabled = !relevant.length;
+  $('limited').disabled = false;
+  $('status').textContent = `PRECHECK · авторизация подтверждена на момент чтения · форма ${inspected.envelope} · ${inspected.boxes.length} ячеек · зоны ${inspected.zones.join(', ')} · ${probe.checkedAt}`;
+}));
+$('point').onclick = () => handle(() => locked(async () => {
+  if (!probe || probe.tabId !== Number($('tabs').value)) throw new Error('Повторите PRECHECK.');
+  probe.evidence = await inspectPoint((kind, qr) => request(probe.tabId, kind, qr),
+    probe, config.scope, $('point-qr').value, $('with-hint').checked, timestamp);
+  $('status').textContent = `POINT · LIMITED · одна ячейка из ${probe.boxes.length} · подсказок ${probe.evidence.replenishment.length}`;
+}));
+$('limited').onclick = () => handle(async () => {
+  if (!probe) return;
+  saveJson(limitedSnapshot(probe, probe.evidence, timestamp(), probe.evidence ? 'POINT_LIMITED' : 'SUMMARY_LIMITED'),
+    probe.evidence ? 'scanner-point-limited.json' : 'scanner-summary-limited.json');
+});
+$('reset').onclick = () => handle(() => locked(async () => {
+  if (!await readJob() || !window.confirm('Удалить локальный checkpoint? Сначала скачайте его, если результат нужен.')) return;
+  await saveJob(null);
+  $('progress').textContent = '';
+  $('status').textContent = 'Checkpoint удалён.';
+}));
 $('start').onclick = () => handle(() => run(true));
 $('resume').onclick = () => handle(() => run(false));
 $('pause').onclick = () => { pause = true; };
 $('refresh').onclick = () => handle(refreshTabs);
 $('download').onclick = () => handle(async () => {
-  const job = await state('job');
+  const job = await readJob();
   if (!job) throw new Error('Нет сохранённого снимка.');
   const snapshot = job.snapshot;
   if (snapshot.status === 'running') {
     snapshot.status = 'partial';
     snapshot.finished_at = job.checkpoint_at;
   }
+  saveJson(snapshot, `scanner-${job.id}.json`);
+});
+function saveJson(snapshot, filename) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = `scanner-${job.id}.json`;
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
+}
 await refreshTabs();
-progress(await state('job'));
+progress(await readJob());

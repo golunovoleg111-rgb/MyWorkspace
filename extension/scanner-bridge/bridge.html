@@ -13,7 +13,17 @@
 </form>
 <label>Авторизованная вкладка <select id="tabs"></select></label>
 <button id="refresh" type="button">Обновить список вкладок</button>
-<div><button id="start" type="button">Новый полный сбор</button> <button id="resume" type="button">Продолжить</button> <button id="pause" type="button">Пауза</button> <button id="download" type="button">Скачать JSON</button></div>
+<section>
+<h2>Проверка доступа</h2>
+<p>PRECHECK читает один список. Точечное чтение ограничено одним QR из проверенного списка.</p>
+<button id="precheck" type="button">PRECHECK · проверить список</button>
+<label>QR для точечного чтения <select id="point-qr" disabled></select></label>
+<label><span><input id="with-hint" type="checkbox"> При необходимости прочитать подсказку</span></label>
+<button id="point" type="button" disabled>POINT · прочитать ячейку</button>
+<button id="limited" type="button" disabled>Скачать LIMITED JSON</button>
+</section>
+<h2>Полный сбор</h2>
+<div><button id="start" type="button">Новый полный сбор</button> <button id="resume" type="button">Продолжить</button> <button id="pause" type="button">Пауза</button> <button id="reset" type="button">Удалить checkpoint</button> <button id="download" type="button">Скачать JSON</button></div>
 <p id="status" role="status">LIVE_PENDING · Вход проверяется при запросе.</p>
 <pre id="progress"></pre>
 </main><script type="module" src="bridge.js"></script>

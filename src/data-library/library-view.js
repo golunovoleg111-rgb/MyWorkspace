@@ -1,0 +1,285 @@
+import './library.css';
+import { createIndexedDbStorage } from './indexeddb-storage.js';
+import { createReportRegistry } from './report-registry.js';
+
+const STATUS = {
+  ACCEPTED: 'Структурные проверки пройдены',
+  PARTIAL: 'Неполная выгрузка',
+  QUARANTINE: 'Критические ошибки',
+};
+const METRICS = {
+  boxes: 'Ячейки',
+  details: 'Детализированные ячейки',
+  items: 'Записи изделий',
+  stored: 'Записи stored',
+  picked: 'Записи picked',
+  replenishment: 'Ответы о пополнении',
+};
+const ISSUE_LABEL = { error: 'Ошибка', incomplete: 'Неполнота', warning: 'Предупреждение' };
+const number = new Intl.NumberFormat('ru-RU');
+const localDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
+const sourceDate = new Intl.DateTimeFormat('ru-RU', {
+  year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC',
+});
+
+function node(tag, value, className) {
+  const element = document.createElement(tag);
+  if (value != null) element.textContent = value;
+  if (className) element.className = className;
+  return element;
+}
+
+function statusBadge(status) {
+  const badge = node('span', status, 'library-badge');
+  badge.dataset.status = status;
+  return badge;
+}
+
+function date(value, source = false) {
+  if (!value) return node('span', '—');
+  const label = (source ? sourceDate : localDate).format(new Date(value)) + (source ? ' UTC' : '');
+  const time = node('time', label);
+  time.dateTime = value;
+  time.title = value;
+  return time;
+}
+
+function pair(label, value, className) {
+  const group = node('div', null, className);
+  const description = node('dd');
+  description.append(value);
+  group.append(node('dt', label), description);
+  return group;
+}
+
+function showError(error, prefix) {
+  if (error?.name === 'QuotaExceededError') return prefix + ' Недостаточно места в локальном хранилище браузера.';
+  return prefix + ' ' + (error?.message || 'Хранилище недоступно.');
+}
+
+export function mountDataLibrary(root, registry = createReportRegistry(createIndexedDbStorage())) {
+  root.insertAdjacentHTML('beforeend', `
+    <div class="library-workspace">
+      <header class="page-heading library-heading">
+        <div><h1>Библиотека</h1><p>Импорт и проверка исходных выгрузок склада FBS Scanner.</p></div>
+        <div class="library-import">
+          <button type="button" class="primary-action" data-library-import disabled>Импортировать файл</button>
+          <input type="file" accept=".json,application/json" hidden aria-label="JSON-файл FBS Scanner" data-library-file>
+        </div>
+      </header>
+      <p class="library-local"><svg aria-hidden="true"><use href="#icon-folder"/></svg>
+        <span><strong>Локальное хранилище</strong> Оригиналы и результаты проверок доступны в этом браузере. Очистка данных сайта удалит файлы.</span>
+      </p>
+      <p class="library-feedback" data-library-feedback role="status" hidden></p>
+      <p class="library-feedback library-error" data-library-error role="alert" hidden></p>
+      <section class="library-panel" aria-labelledby="library-reports-title">
+        <div class="library-panel-heading">
+          <div><h2 id="library-reports-title">Импортированные отчёты</h2><p data-library-count></p></div>
+          <div class="library-filters">
+            <label>Имя файла<input type="search" placeholder="Поиск по имени" data-library-search></label>
+            <label><span id="library-filter-label">Статус проверки</span><select data-library-filter aria-labelledby="library-filter-label">
+              <option value="">Все статусы</option>
+              <option value="ACCEPTED">ACCEPTED</option>
+              <option value="PARTIAL">PARTIAL</option>
+              <option value="QUARANTINE">QUARANTINE</option>
+            </select></label>
+          </div>
+        </div>
+        <div data-library-list aria-busy="true"></div>
+      </section>
+      <article class="library-panel library-report" id="library-report-card" data-library-report aria-labelledby="library-report-title" hidden></article>
+    </div>
+  `);
+
+  const find = name => root.querySelector(`[data-library-${name}]`);
+  const picker = find('file');
+  const importButton = find('import');
+  const list = find('list');
+  const count = find('count');
+  const search = find('search');
+  const filter = find('filter');
+  const card = find('report');
+  const feedback = find('feedback');
+  const alert = find('error');
+  let reports = [];
+  let activeReport;
+  let loadFailed = false;
+  let importing = false;
+
+  function message(target, value) {
+    target.textContent = value;
+    target.hidden = !value;
+  }
+
+  function renderList() {
+    const query = search.value.trim().toLocaleLowerCase('ru-RU');
+    const filtered = reports.filter(report => report.file_name.toLocaleLowerCase('ru-RU').includes(query)
+      && (!filter.value || report.validation_status === filter.value));
+    count.textContent = loadFailed ? '' : `Показано ${number.format(filtered.length)} из ${number.format(reports.length)}`;
+    list.replaceChildren();
+    if (!filtered.length) {
+      let empty = 'Отчётов пока нет. Импортируйте JSON-файл FBS Scanner.';
+      if (loadFailed) empty = 'Список отчётов недоступен.';
+      else if (query || filter.value) empty = 'По заданным условиям отчёты не найдены.';
+      list.append(node('p', empty, 'library-empty'));
+      return;
+    }
+
+    const wrap = node('div', null, 'library-table-wrap');
+    const table = node('table', null, 'library-table');
+    const head = table.createTHead().insertRow();
+    for (const label of ['Файл', 'Статус проверки', 'Импорт', 'Начало выгрузки']) {
+      const header = node('th', label);
+      header.scope = 'col';
+      head.append(header);
+    }
+    const body = table.createTBody();
+    for (const report of filtered) {
+      const row = body.insertRow();
+      const open = node('button', report.file_name, 'library-open');
+      open.type = 'button';
+      open.setAttribute('aria-controls', 'library-report-card');
+      if (report.report_id === activeReport?.report_id) row.classList.add('is-selected');
+      open.addEventListener('click', () => {
+        selectReport(report);
+        card.querySelector('h2').focus();
+      });
+      const name = row.insertCell();
+      name.append(open, node('small', report.source_type, 'library-source'));
+      row.insertCell().append(statusBadge(report.validation_status));
+      row.insertCell().append(date(report.imported_at));
+      row.insertCell().append(date(report.started_at, true));
+    }
+    wrap.append(table);
+    list.append(wrap);
+  }
+
+  async function download(report) {
+    const original = await registry.getOriginal(report);
+    const url = URL.createObjectURL(original);
+    const link = node('a');
+    link.href = url;
+    link.download = report.file_name;
+    root.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function selectReport(report) {
+    activeReport = report;
+    renderList();
+    const heading = node('div', null, 'library-report-heading');
+    const title = node('h2', report.file_name);
+    title.id = 'library-report-title';
+    title.tabIndex = -1;
+    const info = node('div', null, 'library-report-name');
+    info.append(statusBadge(report.validation_status), title, node('p', STATUS[report.validation_status]));
+    const original = node('button', 'Скачать оригинал', 'library-secondary');
+    original.type = 'button';
+    const downloadError = node('p', null, 'library-feedback library-error');
+    downloadError.setAttribute('role', 'alert');
+    downloadError.hidden = true;
+    original.addEventListener('click', async () => {
+      original.disabled = true;
+      message(downloadError, '');
+      try {
+        await download(report);
+      } catch (error) {
+        message(downloadError, showError(error, 'Не удалось скачать оригинал.'));
+      } finally {
+        original.disabled = false;
+      }
+    });
+    heading.append(info, original);
+
+    const facts = node('dl', null, 'library-facts');
+    facts.append(
+      pair('Источник', report.source_type),
+      pair('Версия формата', report.format_version ?? '—'),
+      pair('Размер', `${number.format(report.size_bytes)} байт`),
+      pair('Дата импорта', date(report.imported_at)),
+      pair('Начало выгрузки', date(report.started_at, true)),
+      pair('Завершение выгрузки', date(report.finished_at, true)),
+      pair('ID отчёта', report.report_id, 'library-identity'),
+      pair('SHA-256', report.sha256, 'library-identity'),
+    );
+
+    const { validation } = report;
+    const metrics = node('dl', null, 'library-metrics');
+    for (const [field, label] of Object.entries(METRICS)) {
+      const value = validation.stats[field];
+      metrics.append(pair(label, value == null ? '—' : number.format(value)));
+    }
+
+    const results = node('section', null, 'library-results');
+    results.append(node('h3', 'Результаты проверки'));
+    const summary = node('dl', null, 'library-diagnostic-counts');
+    summary.append(
+      pair('Критические ошибки', number.format(validation.error_count)),
+      pair('Признаки неполноты', number.format(validation.incomplete_count)),
+      pair('Предупреждения', number.format(validation.warning_count)),
+    );
+    results.append(summary);
+    if (validation.diagnostics.length) {
+      const diagnostics = node('ul', null, 'library-diagnostics');
+      for (const issue of validation.diagnostics) {
+        const item = node('li');
+        const type = node('strong', ISSUE_LABEL[issue.severity], 'library-issue-type');
+        type.dataset.severity = issue.severity;
+        item.append(type, node('span', `${issue.message} (${number.format(issue.count)})`));
+        if (issue.samples.length) item.append(node('small', issue.samples.join(' · ')));
+        diagnostics.append(item);
+      }
+      results.append(diagnostics);
+    }
+    results.append(node('p', 'ACCEPTED подтверждает прохождение структурных проверок. Актуальность остатков, физическая ревизия и возможность обновления Wildberries требуют отдельного подтверждения.', 'library-note'));
+    card.replaceChildren(heading, downloadError, facts, metrics, results);
+    card.hidden = false;
+  }
+
+  importButton.addEventListener('click', () => picker.click());
+  picker.addEventListener('change', async () => {
+    const [file] = picker.files;
+    picker.value = '';
+    if (!file || importing) return;
+    importing = true;
+    importButton.disabled = true;
+    message(alert, '');
+    message(feedback, 'Проверяем файл и сохраняем оригинал…');
+    try {
+      const { report, duplicate } = await registry.importFile(file);
+      if (loadFailed) {
+        try {
+          reports = await registry.list();
+          loadFailed = false;
+        } catch (error) {
+          message(alert, showError(error, 'Не удалось прочитать весь список отчётов.'));
+        }
+      }
+      if (!reports.some(existing => existing.report_id === report.report_id)) reports.unshift(report);
+      selectReport(report);
+      message(feedback, duplicate ? 'Этот файл уже импортирован. Открыта существующая карточка.' : 'Оригинал сохранён и проверен.');
+    } catch (error) {
+      message(feedback, '');
+      message(alert, showError(error, 'Не удалось импортировать файл.'));
+    } finally {
+      importing = false;
+      importButton.disabled = false;
+    }
+  });
+
+  search.addEventListener('input', renderList);
+  filter.addEventListener('change', renderList);
+  list.textContent = 'Загрузка отчётов…';
+  registry.list().then(loaded => {
+    reports = loaded;
+  }).catch(error => {
+    loadFailed = true;
+    message(alert, showError(error, 'Не удалось загрузить список отчётов.'));
+  }).finally(() => {
+    renderList();
+    list.setAttribute('aria-busy', 'false');
+    importButton.disabled = false;
+  });
+}

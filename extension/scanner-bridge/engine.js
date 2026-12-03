@@ -19,6 +19,14 @@ export class BridgeError extends Error {
   }
 }
 
+export function scannerOrigin(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new BridgeError('INVALID_ORIGIN'); }
+  if (url.protocol !== 'https:' || url.origin !== value || url.port || !/^[a-z0-9.-]+$/.test(url.hostname)
+    || url.hostname.startsWith('.') || url.hostname.endsWith('.')) throw new BridgeError('INVALID_ORIGIN');
+  return url.origin;
+}
+
 export function createJob(scope, id, now) {
   if (!/^STORAGE:[A-Za-z0-9_-]+:$/.test(scope) || !id) throw new BridgeError('INVALID_SCOPE');
   return {
@@ -103,7 +111,7 @@ function checkHint(data, scope, boxes) {
   return data;
 }
 
-export async function collectBatch(job, transport, { save, sleep, now = Date.now, stopped = () => false, limit = 300, validate = () => true }) {
+export async function collectBatch(job, transport, { save, sleep, now = Date.now, stopped = () => false, limit = 300, validate = () => false }) {
   if (job.invalidated || job.phase === 'done') return job;
   const snapshot = job.snapshot;
   const batchStart = job.requests;

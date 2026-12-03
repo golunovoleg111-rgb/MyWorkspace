@@ -1,7 +1,7 @@
 import { createCheckpointStore } from './checkpoint-store.js';
 import { validateFbsInventory } from './validate-fbs-inventory.js';
 import {
-  BridgeError, collectBatch, createJob, inspectPoint, inspectScanner, limitedSnapshot, RATE_LIMIT_PAUSE_MS,
+  BridgeError, collectBatch, createJob, inspectPoint, inspectScanner, limitedSnapshot, RATE_LIMIT_PAUSE_MS, scannerOrigin,
 } from './engine.js';
 
 const $ = id => document.getElementById(id);
@@ -24,6 +24,7 @@ async function refreshTabs() {
   clearProbe();
   $('tabs').replaceChildren();
   if (!config) return;
+  scannerOrigin(config.origin);
   const tabs = await chrome.tabs.query({ url: config.origin + '/*' });
   for (const tab of tabs) {
     if (!tab.url || new URL(tab.url).origin !== config.origin) continue;
@@ -36,13 +37,10 @@ form.addEventListener('submit', event => {
   handle(async () => {
     if (active) throw new Error('Остановите сбор перед изменением настроек.');
     const data = Object.fromEntries(new FormData(form));
-    const url = new URL(data.origin);
-    if (url.protocol !== 'https:' || url.origin !== data.origin || url.username || url.password) {
-      throw new Error('Укажите точный HTTPS origin без пути.');
-    }
+    const origin = scannerOrigin(data.origin);
     createJob(data.scope, 'check', new Date().toISOString());
-    if (!await chrome.permissions.request({ origins: [url.origin + '/*'] })) throw new Error('Доступ не предоставлен.');
-    if (config && config.origin !== url.origin) await chrome.permissions.remove({ origins: [config.origin + '/*'] });
+    if (!await chrome.permissions.request({ origins: [origin + '/*'] })) throw new Error('Доступ не предоставлен.');
+    if (config && config.origin !== origin) await chrome.permissions.remove({ origins: [config.origin + '/*'] });
     config = data;
     await state('config', config);
     await refreshTabs();
@@ -154,6 +152,7 @@ async function run(fresh) {
 
 function explain(error) {
   const messages = {
+    INVALID_ORIGIN: 'Укажите точный адрес HTTPS без пути, порта или шаблона.',
     HTTP_401: 'Войдите вручную во вкладке Scanner.', HTTP_403: 'Проверьте права во вкладке Scanner.',
     HTTP_429: 'Scanner ограничил частоту. Выдержите Retry-After или 5 минут и повторите вручную.',
     RETRY_AFTER_PENDING: 'Пауза после 429 ещё не закончилась.',

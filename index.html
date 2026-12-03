@@ -3,450 +3,111 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#111827" />
-    <meta name="description" content="MyWorkspace — рабочее пространство для FBS-инструментов, файлов и аналитических отчётов." />
+    <meta name="theme-color" content="#16191f" />
+    <meta name="description" content="MyWorkspace — корпоративная рабочая среда." />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23111827'/%3E%3Cpath d='M15 19h15l5 6h14v23H15z' fill='%233b82f6'/%3E%3Cpath d='M15 25h34v8H15z' fill='%2393c5fd'/%3E%3C/svg%3E" />
     <title>MyWorkspace</title>
   </head>
   <body>
-    <div class="welcome" id="welcome" aria-hidden="true">
-      <div class="welcome-mark"><span></span><span></span><span></span></div>
-      <p>MYWORKSPACE</p>
-      <div class="welcome-line"></div>
-    </div>
-
     <svg class="icon-sprite" aria-hidden="true">
       <symbol id="icon-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></symbol>
       <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 6.5h6l2 2h10v10.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/></symbol>
-      <symbol id="icon-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.2 3.8L17 8l-3.8 1.2L12 13l-1.2-3.8L7 8l3.8-1.2Z"/><path d="m18.5 14 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z"/><path d="m5 14 .7 1.8 1.8.7-1.8.7L5 19l-.7-1.8-1.8-.7 1.8-.7Z"/></symbol>
       <symbol id="icon-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11M15 9v11"/></symbol>
       <symbol id="icon-convert" viewBox="0 0 24 24"><path d="M4 7h12M13 4l3 3-3 3"/><path d="M20 17H8m3 3-3-3 3-3"/><rect x="3" y="3" width="18" height="18" rx="3"/></symbol>
       <symbol id="icon-scan" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M7 9v6M10 8v8M13 9v6M17 8v8"/></symbol>
       <symbol id="icon-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20V7"/><path d="M2 20h20"/></symbol>
-      <symbol id="icon-store-analysis" viewBox="0 0 24 24"><path d="M3 20h18M5 17l4-4 3 2 6-7"/><path d="m15 8 3-.5.5 3"/><circle cx="8" cy="7" r="3"/><path d="M6 7h4M8 5v4"/></symbol>
-      <symbol id="icon-product" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9M8 5.2l8 4.5"/></symbol>
-      <symbol id="icon-history" viewBox="0 0 24 24"><path d="M4 7v5h5"/><path d="M5.5 16a8 8 0 1 0 .3-8.5L4 10"/><path d="M12 7v5l3 2"/></symbol>
-      <symbol id="icon-stock" viewBox="0 0 24 24"><path d="M4 8h16v12H4Z"/><path d="M3 4h18v4H3ZM9 12h6"/></symbol>
-      <symbol id="icon-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></symbol>
-      <symbol id="icon-finance" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 8.5c-.7-.6-1.7-1-3-1-1.7 0-3 .8-3 2s1.1 1.8 3 2.2 3 1 3 2.3-1.3 2.5-3 2.5c-1.2 0-2.4-.4-3.2-1.1M12 5.5v13"/></symbol>
-      <symbol id="icon-knowledge" viewBox="0 0 24 24"><path d="M4 5.5A3.5 3.5 0 0 1 7.5 2H12v18H7.5A3.5 3.5 0 0 0 4 23Z"/><path d="M20 5.5A3.5 3.5 0 0 0 16.5 2H12v18h4.5A3.5 3.5 0 0 1 20 23Z"/></symbol>
-      <symbol id="icon-note" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6Z"/><path d="M14 3v5h5M9 12h7M9 16h7"/></symbol>
-      <symbol id="icon-checklist" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 9 1.5 1.5L12 8M14 9h3M8 15l1.5 1.5L12 14M14 15h3"/></symbol>
-      <symbol id="icon-report" viewBox="0 0 24 24"><path d="M5 21V3h14v18Z"/><path d="M9 17v-4M12 17V9M15 17v-6"/></symbol>
       <symbol id="icon-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"/></symbol>
       <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+      <symbol id="icon-calculator" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2m4 0h2m-8 4h2m4 0h2m-8 3h2m4 0h2"/></symbol>
+      <symbol id="icon-apps" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+      <symbol id="icon-control" viewBox="0 0 24 24"><path d="M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9"/><circle cx="11" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></symbol>
+      <symbol id="icon-settings" viewBox="0 0 24 24"><path d="m9 4 1-2h4l1 2 3 2 2 .3 2 3.4-1 1.8v3l1 1.8-2 3.4-2 .3-3 2-1 2h-4l-1-2-3-2-2-.3-2-3.4 1-1.8v-3L2 9.7l2-3.4L6 6z" transform="translate(2 1) scale(.83)"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
     </svg>
 
-    <div class="app-shell">
-      <aside class="sidebar" id="sidebar" data-tour="navigation">
-        <div class="brand" aria-label="MyWorkspace">
-          <div class="brand-mark"><span></span><span></span><span></span></div>
-          <div><strong>MyWorkspace</strong><small>рабочий центр</small></div>
-        </div>
-
-        <nav class="main-nav" aria-label="Основная навигация">
-          <button class="nav-item is-active" data-view="home"><svg class="nav-icon"><use href="#icon-home"/></svg><span>Главная</span></button>
-          <span class="nav-group-label">РАБОЧЕЕ ПРОСТРАНСТВО</span>
-          <button class="nav-item" data-view="files"><svg class="nav-icon"><use href="#icon-folder"/></svg><span>Мои файлы</span><span class="nav-count" id="filesCount">0</span></button>
-          <button class="nav-item" data-view="products"><svg class="nav-icon"><use href="#icon-product"/></svg><span>Карточки товаров</span><span class="nav-count" id="productsCount">0</span></button>
-          <button class="nav-item" data-view="analytics"><svg class="nav-icon"><use href="#icon-sparkles"/></svg><span>Аналитика</span></button>
-          <button class="nav-item" data-view="store"><svg class="nav-icon"><use href="#icon-store-analysis"/></svg><span>Анализ магазина</span></button>
-          <button class="nav-item" data-view="history"><svg class="nav-icon"><use href="#icon-history"/></svg><span>История анализов</span></button>
-          <button class="nav-item" data-view="stock"><svg class="nav-icon"><use href="#icon-stock"/></svg><span>Контроль остатков</span></button>
-          <button class="nav-item" data-view="calculator"><svg class="nav-icon"><use href="#icon-table"/></svg><span>Калькулятор остатков</span></button>
-          <span class="nav-group-label">УПРАВЛЕНИЕ</span>
-          <button class="nav-item" data-view="calendar"><svg class="nav-icon"><use href="#icon-calendar"/></svg><span>Календарь</span><span class="nav-count" id="calendarCount">0</span></button>
-          <button class="nav-item" data-view="finance"><svg class="nav-icon"><use href="#icon-finance"/></svg><span>Финансы товара</span></button>
-          <button class="nav-item" data-view="knowledge"><svg class="nav-icon"><use href="#icon-knowledge"/></svg><span>База знаний</span></button>
-          <button class="nav-item" data-view="fbs"><svg class="nav-icon"><use href="#icon-table"/></svg><span>FBS · Таблицы</span></button>
-          <span class="nav-group-label">ЗОНА ОТДЫХА</span>
-          <button class="nav-item nav-rest" data-view="rest"><svg class="nav-icon"><use href="#icon-sparkles"/></svg><span>Дом питомцев</span><span class="nav-live-dot" aria-hidden="true"></span></button>
-        </nav>
-
-        <div class="sidebar-note">
-          <span class="pulse-dot"></span>
-          <div><strong>Всё работает локально</strong><p>Данные остаются на этом устройстве</p></div>
-        </div>
-        <button class="tour-restart" id="restartTour"><span>?</span><div><strong>Обучение</strong><small>Повторить подсказки</small></div></button>
-        <div class="sidebar-footer">v2.1 · Bond & Play</div>
+    <div class="workspace-shell">
+      <aside class="workspace-sidebar">
+        <a class="brand" href="#home">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          MyWorkspace
+        </a>
+        <button class="menu-toggle" type="button" aria-controls="workspace-nav" aria-expanded="false">
+          <svg aria-hidden="true"><use href="#icon-menu"/></svg><span>Разделы</span>
+        </button>
+        <nav class="workspace-nav" id="workspace-nav" aria-label="Основная навигация"></nav>
       </aside>
 
-      <main class="workspace">
-        <header class="topbar">
-          <button class="mobile-menu" id="mobileMenu" aria-label="Открыть меню">☰</button>
-          <div class="breadcrumbs"><span>Рабочее пространство</span><b>/</b><strong id="currentSection">Главная</strong></div>
-          <div class="topbar-actions"><div class="today" id="today"></div><button class="user-chip" id="editProfile" aria-label="Изменить имя"><span id="userInitial">Я</span><strong id="userName">Профиль</strong></button></div>
-        </header>
+      <header class="workspace-header">
+        <div class="breadcrumbs"><span>Рабочее пространство</span><span class="breadcrumb-divider" aria-hidden="true">/</span><strong id="current-section">Главная</strong></div>
+        <time id="today"></time>
+      </header>
 
-        <section class="view is-active" id="view-home">
-          <div class="page-heading home-heading">
-            <div><p class="eyebrow">ДОБРО ПОЖАЛОВАТЬ</p><h1 id="homeGreeting">Что нужно сделать сегодня?</h1><p>Важные инструменты, документы и отчёты — в одном месте.</p></div>
-            <button class="primary-action" data-go="analytics"><span>＋</span> Создать аналитику</button>
-          </div>
+      <main class="workspace-main" id="workspace-main">
+        <section id="home" class="workspace-view" aria-labelledby="home-heading">
+          <header class="page-heading">
+            <h1 id="home-heading" tabindex="-1">Что нужно сделать сегодня?</h1>
+            <p>Откройте рабочий инструмент или перейдите к расчёту остатков.</p>
+          </header>
 
-          <div class="section-label"><h2>Быстрый доступ</h2><span>5 рабочих инструментов</span></div>
-          <div class="quick-grid" data-tour="quick-access">
-            <a class="tool-card tool-blue" href="https://golunovoleg111-rgb.github.io/FBS-CONVERTER/" target="_blank" rel="noreferrer">
-              <div class="tool-top"><span class="tool-symbol"><svg><use href="#icon-convert"/></svg></span><span class="external"><svg><use href="#icon-external"/></svg></span></div>
-              <div><span class="tool-kicker">ОБРАБОТКА ФАЙЛОВ</span><h3>FBS Конвертер</h3><p>Подготовка Excel к печати и выгрузка в PDF</p></div>
-              <span class="open-link">Открыть инструмент <svg><use href="#icon-arrow"/></svg></span>
-            </a>
-            <a class="tool-card tool-cyan" href="https://fbswb.tiovskiy.ru/" target="_blank" rel="noreferrer">
-              <div class="tool-top"><span class="tool-symbol"><svg><use href="#icon-scan"/></svg></span><span class="external"><svg><use href="#icon-external"/></svg></span></div>
-              <div><span class="tool-kicker">СКЛАД И ПОСТАВКИ</span><h3>FBS Сканер</h3><p>Сканирование ШК и адресное хранение товара</p></div>
-              <span class="open-link">Открыть инструмент <svg><use href="#icon-arrow"/></svg></span>
-            </a>
-            <button class="tool-card tool-violet" data-go="fbs" data-tour="fbs">
-              <div class="tool-top"><span class="tool-symbol"><svg><use href="#icon-table"/></svg></span><span class="external"><svg><use href="#icon-arrow"/></svg></span></div>
-              <div><span class="tool-kicker">GOOGLE ТАБЛИЦЫ</span><h3>Рабочие таблицы FBS</h3><p>Хранение, планирование перемещений и ежедневная работа</p></div>
-              <span class="open-link">Перейти к таблицам <svg><use href="#icon-arrow"/></svg></span>
-            </button>
-            <button class="tool-card tool-dark" data-go="analytics" data-tour="analytics">
-              <div class="tool-top"><span class="tool-symbol"><svg><use href="#icon-chart"/></svg></span><span class="external"><svg><use href="#icon-arrow"/></svg></span></div>
-              <div><span class="tool-kicker">УМНЫЙ ПОМОЩНИК</span><h3>Конструктор аналитики</h3><p>Соберите фотографии, выводы и таблицы в один отчёт</p></div>
-              <span class="open-link">Начать работу <svg><use href="#icon-arrow"/></svg></span>
-            </button>
-            <button class="tool-card tool-store" data-go="store" data-tour="store-analysis">
-              <div class="tool-top"><span class="tool-symbol"><svg><use href="#icon-store-analysis"/></svg></span><span class="external"><svg><use href="#icon-arrow"/></svg></span></div>
-              <div><span class="tool-kicker">АНАЛИТИКА WB</span><h3>Анализ магазина</h3><p>Причины роста и снижения заказов по каждому товару</p></div>
-              <span class="open-link">Загрузить отчёты <svg><use href="#icon-arrow"/></svg></span>
-            </button>
-          </div>
-
-          <div class="home-bottom">
-            <div class="recent-panel" data-tour="files">
-              <div class="panel-head"><div><span class="eyebrow">ПОСЛЕДНИЕ ДОКУМЕНТЫ</span><h2>Недавняя работа</h2></div><button data-go="files">Все файлы →</button></div>
-              <div class="empty-recent" id="recentFiles"><span class="file-symbol"><svg><use href="#icon-folder"/></svg></span><div><strong>Здесь появятся ваши документы</strong><p>Создайте первый файл по шаблону или соберите аналитический отчёт.</p></div></div>
+          <section aria-labelledby="tools-heading">
+            <h2 id="tools-heading">Быстрый доступ</h2>
+            <div class="tool-grid">
+              <a class="tool-card" href="https://fbswb.tiovskiy.ru/" target="_blank" rel="noopener noreferrer">
+                <span class="tool-icon"><svg aria-hidden="true"><use href="#icon-scan"/></svg></span>
+                <span class="tool-copy"><strong>FBS Сканер</strong><span>Сканирование баркодов и адресное хранение</span></span>
+                <svg class="tool-arrow" aria-hidden="true"><use href="#icon-external"/></svg>
+              </a>
+              <a class="tool-card" href="https://golunovoleg111-rgb.github.io/FBS-CONVERTER/" target="_blank" rel="noopener noreferrer">
+                <span class="tool-icon"><svg aria-hidden="true"><use href="#icon-convert"/></svg></span>
+                <span class="tool-copy"><strong>FBS Конвертер</strong><span>Подготовка Excel к печати и выгрузка в PDF</span></span>
+                <svg class="tool-arrow" aria-hidden="true"><use href="#icon-external"/></svg>
+              </a>
+              <a class="tool-card" href="https://docs.google.com/spreadsheets/d/11uwbxfXosJYZhhvdE2XSxU9wgYMv_jTW6oVlf1D_BBE/edit?gid=0#gid=0" target="_blank" rel="noopener noreferrer">
+                <span class="tool-icon"><svg aria-hidden="true"><use href="#icon-table"/></svg></span>
+                <span class="tool-copy"><strong>Таблица хранения FBS</strong><span>Учёт товаров и мест хранения в Google Таблицах</span></span>
+                <svg class="tool-arrow" aria-hidden="true"><use href="#icon-external"/></svg>
+              </a>
+              <a class="tool-card" href="https://docs.google.com/spreadsheets/d/1xzmsRY0EJ8xUCMO925pe2lJJOYjqAQdjcTYx-Sl2Yus/edit?usp=drive_link" target="_blank" rel="noopener noreferrer">
+                <span class="tool-icon"><svg aria-hidden="true"><use href="#icon-table"/></svg></span>
+                <span class="tool-copy"><strong>Таблица планирования перемещений</strong><span>Перемещения между зонами хранения</span></span>
+                <svg class="tool-arrow" aria-hidden="true"><use href="#icon-external"/></svg>
+              </a>
+              <a class="tool-card" href="#calculator">
+                <span class="tool-icon"><svg aria-hidden="true"><use href="#icon-calculator"/></svg></span>
+                <span class="tool-copy"><strong>Калькулятор остатков</strong><span>Расчёт по складу и новым заказам с выгрузкой в Excel</span></span>
+                <svg class="tool-arrow" aria-hidden="true"><use href="#icon-arrow"/></svg>
+              </a>
             </div>
-            <div class="tip-panel"><span class="tip-icon">i</span><div><span class="eyebrow">БЫСТРАЯ ПОДСКАЗКА</span><h3>Начните с материала</h3><p>Загрузите фотографии и срезы — подписи и выводы можно добавить уже после.</p><button data-go="analytics">Перейти в аналитику →</button></div></div>
-          </div>
-        </section>
+          </section>
 
-        <section class="view" id="view-calculator"><div id="stockCalculatorWorkspace"></div></section>
-
-        <section class="view" id="view-files">
-          <div class="page-heading compact-heading"><div><p class="eyebrow">ЛИЧНОЕ ПРОСТРАНСТВО</p><h1>Мои файлы</h1><p>Создавайте рабочие документы по готовой структуре. Всё сохраняется на этом устройстве.</p></div></div>
-          <div id="filesLibrary">
-            <div class="section-label"><h2>Создать по шаблону</h2><span>Выберите подходящую структуру</span></div>
-            <div class="template-grid">
-              <button class="template-card" data-template="note"><span class="template-icon blue"><svg><use href="#icon-note"/></svg></span><div><h3>Рабочая заметка</h3><p>Мысли, задачи и важные детали</p></div><b>＋</b></button>
-              <button class="template-card" data-template="plan"><span class="template-icon violet"><svg><use href="#icon-checklist"/></svg></span><div><h3>План действий</h3><p>Цель, шаги и ожидаемый результат</p></div><b>＋</b></button>
-              <button class="template-card" data-template="report"><span class="template-icon cyan"><svg><use href="#icon-report"/></svg></span><div><h3>Краткий отчёт</h3><p>Ситуация, выводы и решения</p></div><b>＋</b></button>
+          <section class="widgets" aria-labelledby="widgets-heading">
+            <h2 id="widgets-heading">Аналитические виджеты</h2>
+            <div class="widgets-empty">
+              <span class="tool-icon"><svg aria-hidden="true"><use href="#icon-chart"/></svg></span>
+              <p>Здесь появятся виджеты Beltanee Analytics.</p>
             </div>
-            <div class="files-toolbar"><div><h2>Все документы</h2><span id="filesSummary">Пока нет документов</span></div><label class="search-box"><span>⌕</span><input id="fileSearch" type="search" placeholder="Найти документ" /></label></div>
-            <div class="files-list" id="filesList"></div>
+          </section>
+        </section>
+
+        <section id="calculator" class="workspace-view" aria-label="Калькулятор остатков" hidden>
+          <div id="stockCalculatorWorkspace"></div>
+        </section>
+
+        <section class="workspace-view" id="section-overview" aria-labelledby="overview-title" hidden>
+          <header class="page-heading"><h1 id="overview-title" tabindex="-1"></h1></header>
+          <div class="overview-panel">
+            <span class="tool-icon"><svg aria-hidden="true"><use id="overview-icon"/></svg></span>
+            <div><h2>Назначение раздела</h2><p id="overview-description"></p></div>
           </div>
-          <div class="file-editor is-hidden" id="fileEditor">
-            <div class="editor-toolbar"><button class="ghost-button" id="closeEditor">← К списку</button><div><span id="editorSaved">Изменения сохраняются автоматически</span><button class="danger-text" id="deleteFile">Удалить</button></div></div>
-            <div class="document-paper"><input class="document-title" id="fileTitle" aria-label="Название документа" /><div class="document-meta" id="fileMeta"></div><textarea class="document-content" id="fileContent" aria-label="Содержание документа"></textarea></div>
-          </div>
-        </section>
-
-        <section class="view" id="view-analytics">
-          <div class="page-heading compact-heading analytics-heading">
-            <div><p class="eyebrow">КОНСТРУКТОР АНАЛИТИКИ</p><h1>Досье товара 360°</h1><p>Соберите доказательную картину по рынку, конкуренту, образцам и запуску — в одном профессиональном отчёте.</p><div class="analytics-badges"><span>Автосохранение черновика</span><span>PDF + DOCX</span><span>Данные только в браузере</span></div></div>
-            <div class="dossier-progress"><strong id="dossierProgress">0%</strong><span>заполнено</span></div>
-          </div>
-          <div class="dossier-nav" aria-label="Разделы досье">
-            <button data-jump="section-base"><b>01</b><span>Паспорт</span></button><button data-jump="section-market"><b>02</b><span>Конкурент</span></button><button data-jump="section-media"><b>03</b><span>Материалы</span></button><button data-jump="section-product"><b>04</b><span>Изделие</span></button><button data-jump="section-launch"><b>05</b><span>Запуск</span></button><button data-jump="section-final"><b>06</b><span>Итог</span></button>
-          </div>
-          <div class="analytics-layout dossier-layout">
-            <div class="composer">
-              <details class="dossier-section" id="section-base" open>
-                <summary><span class="step-number">01</span><div><h2>Паспорт проекта</h2><p>Что разрабатываем и на каком этапе</p></div><b>⌄</b></summary>
-                <div class="dossier-body">
-                  <div class="form-grid two"><label><span>Название изделия</span><input id="reportTitle" data-dossier-field placeholder="Спортивный костюм женский" /></label><label><span>Дата отчёта</span><input id="reportPeriod" data-dossier-field placeholder="22.05.2026" /></label></div>
-                  <div class="form-grid three"><label><span>Категория</span><input id="productCategory" data-dossier-field placeholder="Костюм женский спортивный" /></label><label><span>Этап</span><select id="projectStage" data-dossier-field><option value="">Выберите этап</option><option>Исследование</option><option>Выбор образца</option><option>Разработка лекала</option><option>Примерка</option><option>Подготовка запуска</option><option>Готово к запуску</option></select></label><label><span>Ответственный</span><input id="projectOwner" data-dossier-field placeholder="Имя сотрудника" /></label></div>
-                  <label><span>Задача проекта</span><textarea id="projectGoal" data-dossier-field rows="3" placeholder="Какой товар хотим получить и для кого"></textarea></label>
-                </div>
-              </details>
-
-              <details class="dossier-section competitor-section" id="section-market" open>
-                <summary><span class="step-number">02</span><div><h2>Рынок и конкурент</h2><p>Юридические данные, запуск, логистика, размеры и выручка</p></div><b>⌄</b></summary>
-                <div class="dossier-body">
-                  <div class="section-intro"><span>КОНКУРЕНТ 360°</span><div><h3>Соберите проверяемый профиль</h3><p>Сначала зафиксируйте, кто продаёт товар и как он работает. Затем внесите размерный спрос и финансовую динамику.</p></div></div>
-                  <div class="market-baseline">
-                    <div class="form-grid three"><label><span>Товаров в категории</span><input id="marketVolume" data-dossier-field placeholder="46 169" /></label><label><span>Средняя цена</span><input id="averagePrice" data-dossier-field placeholder="7 500–8 800 ₽" /></label><label><span>Сезонность</span><input id="seasonality" data-dossier-field placeholder="Пик: февраль–март, сентябрь" /></label></div>
-                  </div>
-                  <div class="competitor-card">
-                    <div class="competitor-card-head"><div><span class="eyebrow">КАРТОЧКА КОНКУРЕНТА</span><h3>Идентификация и модель продаж</h3></div><span class="verified-chip">Для точной аналитики</span></div>
-                    <div class="form-grid two"><label><span>Бренд / название конкурента</span><input id="competitorName" data-dossier-field placeholder="LOOK.IN" /></label><label><span>ИП / юридическое лицо</span><input id="competitorLegalName" data-dossier-field placeholder="ИП Иванов Иван Иванович" /></label></div>
-                    <div class="form-grid three"><label><span>Дата запуска товара</span><input id="competitorLaunchDate" type="date" data-dossier-field /></label><label><span>Схема работы</span><select id="competitorFulfillment" data-dossier-field><option value="">Выберите схему</option><option>FBO</option><option>FBS</option><option>FBO + FBS</option><option>Не определено</option></select></label><label><span>Цена конкурента</span><input id="competitorPrice" data-dossier-field placeholder="7 030 ₽ для клиента" /></label></div>
-                  </div>
-
-                  <div class="competitor-block">
-                    <div class="subsection-head"><div><span class="subsection-index">A</span><h3>Размерная матрица и спрос</h3><p>Полный ряд, ключевые размеры и фактическое наблюдение</p></div><button class="small-button" id="addCompetitorSize" type="button">＋ Размер</button></div>
-                    <div class="form-grid two"><label><span>Размерный ряд конкурента</span><input id="competitorSizeRange" data-dossier-field placeholder="40–54" /></label><label><span>Самые востребованные размеры</span><input id="competitorTopSizes" data-dossier-field placeholder="44, 46 и 48" /></label></div>
-                    <div class="table-scroll"><table class="input-table" id="competitorSizesTable"><thead><tr><th>Размер</th><th>Уровень спроса</th><th>Наблюдение</th></tr></thead><tbody><tr><td contenteditable="true">—</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr><tr><td contenteditable="true">—</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr><tr><td contenteditable="true">—</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr></tbody></table></div>
-                  </div>
-
-                  <div class="competitor-block revenue-block">
-                    <div class="subsection-head"><div><span class="subsection-index">B</span><h3>Выручка конкурента · 2025–2026</h3><p>Вносите сумму в рублях по кварталам или добавляйте собственные периоды</p></div><button class="small-button" id="addCompetitorRevenue" type="button">＋ Период</button></div>
-                    <div class="revenue-summary"><div><span>2025</span><strong id="revenue2025Total">0 ₽</strong></div><div><span>2026</span><strong id="revenue2026Total">0 ₽</strong></div><div><span>Динамика</span><strong id="revenueGrowth">—</strong></div></div>
-                    <div class="table-scroll"><table class="input-table revenue-table" id="competitorRevenueTable"><thead><tr><th>Год</th><th>Период</th><th>Выручка, ₽</th><th>Источник / комментарий</th></tr></thead><tbody><tr><td contenteditable="true">2025</td><td contenteditable="true">I квартал</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr><tr><td contenteditable="true">2025</td><td contenteditable="true">II квартал</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr><tr><td contenteditable="true">2025</td><td contenteditable="true">III квартал</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr><tr><td contenteditable="true">2025</td><td contenteditable="true">IV квартал</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr><tr><td contenteditable="true">2026</td><td contenteditable="true">I квартал</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr><tr><td contenteditable="true">2026</td><td contenteditable="true">II квартал</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr><tr><td contenteditable="true">2026</td><td contenteditable="true">III квартал</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr><tr><td contenteditable="true">2026</td><td contenteditable="true">IV квартал</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr></tbody></table></div>
-                  </div>
-
-                  <div class="insight-grid"><label><span>Что покупатели ценят</span><textarea id="marketStrengths" data-dossier-field rows="3" placeholder="Посадка, внешний вид, качество пошива..."></textarea></label><label><span>Риски и жалобы</span><textarea id="marketRisks" data-dossier-field rows="3" placeholder="Фурнитура, ткань, длина, размерность..."></textarea></label></div>
-                  <label class="final-insight"><span>Аналитический вывод по рынку</span><textarea id="reportObservation" data-dossier-field rows="4" placeholder="Почему изделие стоит или не стоит брать в разработку, на какие размеры и модель поставки ориентироваться"></textarea></label>
-                </div>
-              </details>
-
-              <details class="dossier-section" id="section-media">
-                <summary><span class="step-number">03</span><div><h2>Фото и материалы</h2><p>Конкуренты, примерки, дефекты, ткань и посылки</p></div><b>⌄</b></summary>
-                <div class="dossier-body">
-                  <label class="upload-zone" id="uploadZone"><input id="imageUpload" type="file" accept="image/*" multiple /><span class="upload-icon">＋</span><strong>Добавить изображения</strong><small>До 12 изображений · укажите тип и подпись к каждому</small></label>
-                  <div class="image-list" id="imageList"></div>
-                </div>
-              </details>
-
-              <details class="dossier-section" id="section-product">
-                <summary><span class="step-number">04</span><div><h2>Изделие и образцы</h2><p>Примерка, дефекты, замеры и хронология</p></div><b>⌄</b></summary>
-                <div class="dossier-body">
-                  <label><span>Мнение по образцам и примерке</span><textarea id="fittingNotes" data-dossier-field rows="5" placeholder="Как село изделие, что понравилось, что нужно изменить"></textarea></label>
-                  <label><span>Дефекты и доработки</span><textarea id="productDefects" data-dossier-field rows="4" placeholder="Каждый дефект или доработка — с новой строки"></textarea></label>
-                  <div class="subsection-head"><div><h3>Замеры</h3><p>Кофта, брюки и другие части изделия</p></div><button class="small-button" id="addMeasurement">＋ Строка</button></div>
-                  <div class="table-scroll"><table class="input-table" id="measurementsTable"><thead><tr><th>Часть</th><th>Параметр</th><th>Значение</th></tr></thead><tbody><tr><td contenteditable="true">Кофта</td><td contenteditable="true">Полуобхват груди</td><td contenteditable="true">—</td></tr><tr><td contenteditable="true">Брюки</td><td contenteditable="true">Длина брюк</td><td contenteditable="true">—</td></tr></tbody></table></div>
-                  <div class="subsection-head"><div><h3>Хронология</h3><p>Ключевые решения и перемещения образцов</p></div><button class="small-button" id="addTimeline">＋ Событие</button></div>
-                  <div class="table-scroll"><table class="input-table" id="timelineTable"><thead><tr><th>Дата</th><th>Событие</th><th>Статус</th></tr></thead><tbody><tr><td contenteditable="true">—</td><td contenteditable="true">Получили образец</td><td contenteditable="true">Готово</td></tr></tbody></table></div>
-                </div>
-              </details>
-
-              <details class="dossier-section" id="section-launch">
-                <summary><span class="step-number">05</span><div><h2>Экономика и запуск</h2><p>Себестоимость, ткань, размеры и первый заказ</p></div><b>⌄</b></summary>
-                <div class="dossier-body">
-                  <div class="subsection-head"><div><h3>Экономика единицы</h3><p>Без сложных формул — только итоговые показатели</p></div><button class="small-button" id="addEconomic">＋ Показатель</button></div>
-                  <div class="table-scroll"><table class="input-table" id="economicsTable"><thead><tr><th>Показатель</th><th>Значение</th><th>Комментарий</th></tr></thead><tbody><tr><td contenteditable="true">Закупочная цена</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr><tr><td contenteditable="true">Рыночная цена</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr><tr><td contenteditable="true">Маржинальность</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr></tbody></table></div>
-                  <div class="form-grid three"><label><span>Расход ткани</span><input id="fabricConsumption" data-dossier-field placeholder="2,4 м" /></label><label><span>Стоимость ткани</span><input id="fabricPrice" data-dossier-field placeholder="7 $ / метр" /></label><label><span>Стоимость пошива</span><input id="sewingCost" data-dossier-field placeholder="550 сом" /></label></div>
-                  <div class="form-grid two"><label><span>Источник ткани</span><input id="fabricSource" data-dossier-field placeholder="Бишкек / Китай" /></label><label><span>Минимальный заказ</span><input id="fabricMoq" data-dossier-field placeholder="2 000 метров на цвет" /></label></div>
-                  <label><span>Комментарий по ткани</span><textarea id="fabricNotes" data-dossier-field rows="3" placeholder="Сравнение вариантов, качество и договорённости"></textarea></label>
-                  <div class="form-grid two"><label><span>Цвета запуска</span><input id="launchColors" data-dossier-field placeholder="Серый, графит, коричневый, чёрный" /></label><label><span>Лучший месяц запуска</span><input id="launchMonth" data-dossier-field placeholder="Февраль или август" /></label></div>
-                  <div class="subsection-head"><div><h3>Первый заказ</h3><p>Распределение количества по размерам</p></div><button class="small-button" id="addSize">＋ Размер</button></div>
-                  <div class="table-scroll"><table class="input-table compact-table" id="sizesTable"><thead><tr><th>Размер</th><th>Количество на цвет</th><th>Комментарий</th></tr></thead><tbody><tr><td contenteditable="true">42</td><td contenteditable="true">—</td><td contenteditable="true">Средний спрос</td></tr><tr><td contenteditable="true">44–48</td><td contenteditable="true">—</td><td contenteditable="true">Основной объём</td></tr><tr><td contenteditable="true">50–52</td><td contenteditable="true">—</td><td contenteditable="true">Средний спрос</td></tr></tbody></table></div>
-                  <label><span>Посылки и логистика</span><textarea id="parcelNotes" data-dossier-field rows="3" placeholder="Что и куда отправлено, текущий статус"></textarea></label>
-                </div>
-              </details>
-
-              <details class="dossier-section" id="section-final">
-                <summary><span class="step-number">06</span><div><h2>Итог и карточка товара</h2><p>Решение, следующие шаги и готовое описание</p></div><b>⌄</b></summary>
-                <div class="dossier-body">
-                  <label><span>Итоговое решение</span><textarea id="reportConclusion" data-dossier-field rows="4" placeholder="Запускаем, дорабатываем или отказываемся — и почему"></textarea></label>
-                  <label><span>Следующие действия</span><textarea id="reportActions" data-dossier-field rows="4" placeholder="Каждое действие — с новой строки"></textarea></label>
-                  <label><span>Описание товара</span><textarea id="productDescription" data-dossier-field rows="7" placeholder="Готовый текст для карточки товара"></textarea></label>
-                </div>
-              </details>
-
-              <div class="composer-actions"><button class="ghost-button" id="saveDraft">Сохранить черновик</button><button class="primary-action" id="buildReport">✦ Собрать досье изделия</button></div>
-            </div>
-            <aside class="report-side">
-              <div class="preview-label"><span>ПРЕДПРОСМОТР ДОСЬЕ</span><button id="resetReport">Очистить</button></div>
-              <div class="report-preview dossier-preview" id="reportPreview"></div>
-              <div class="export-panel"><div><strong>Досье готово к выгрузке</strong><span>DOCX адаптирован для импорта в Google Документы</span></div><div class="export-buttons"><button id="exportPdf">PDF</button><button id="exportWord">DOCX для Google Документов</button></div></div>
-            </aside>
-          </div>
-        </section>
-
-        <section class="view" id="view-store">
-          <div class="page-heading compact-heading store-heading">
-            <div><p class="eyebrow">УМНЫЙ ПОМОЩНИК WB</p><h1>Анализ магазина</h1><p>Загрузите отчёты Wildberries. Помощник сопоставит продажи, поиск и остатки и покажет историю каждого товара.</p></div>
-            <div class="local-data-badge"><span></span><div><strong>Данные не покидают браузер</strong><small>Файлы обрабатываются только на этом устройстве</small></div></div>
-          </div>
-
-          <div class="store-setup" id="storeSetup">
-            <section class="store-upload-card">
-              <div class="store-upload-copy"><span class="eyebrow">ИСТОЧНИКИ</span><h2>Добавьте отчёты</h2><p>Можно выбрать все пять файлов сразу. XLSX и ZIP распознаются автоматически.</p></div>
-              <label class="store-dropzone" id="storeDropzone"><input id="storeUpload" type="file" accept=".xlsx,.XLSX,.zip" multiple /><span class="dropzone-icon"><svg><use href="#icon-store-analysis"/></svg></span><strong>Перетащите файлы сюда</strong><small>или нажмите, чтобы выбрать отчёты</small><b>XLSX · ZIP</b></label>
-              <div class="source-files" id="storeFileList"></div>
-              <div class="store-upload-actions"><button class="ghost-button" id="resetStoreAnalysis" type="button">Очистить</button><button class="primary-action" id="runStoreAnalysis" type="button" disabled>Сформировать анализ</button></div>
-              <div class="store-processing is-hidden" id="storeProcessing"><span></span><div><strong>Собираю картину магазина</strong><small>Сопоставляю периоды, товары и поисковую воронку</small></div></div>
-              <div class="source-warning is-hidden" id="storeError"></div>
-            </section>
-            <aside class="source-guide">
-              <span class="eyebrow">ЧТО ЗАГРУЖАТЬ</span>
-              <div><b>01</b><span><strong>Еженедельная динамика</strong><small>Заказы, выкупы и сумма по дням · 7–30 дней</small></span></div>
-              <div><b>02</b><span><strong>Текущие остатки</strong><small>Остаток каждого размера по артикулу</small></span></div>
-              <div><b>03</b><span><strong>Аналитика поиска</strong><small>Неделя, месяц и квартал к предыдущему периоду</small></span></div>
-              <p><strong>Чем больше источников, тем точнее вывод.</strong> Если показателя нет в файлах, помощник не будет придумывать причину.</p>
-            </aside>
-          </div>
-          <div class="store-results is-hidden" id="storeResults"></div>
-        </section>
-
-        <section class="view" id="view-products">
-          <div class="page-heading compact-heading module-heading"><div><p class="eyebrow">ЕДИНЫЙ КАТАЛОГ</p><h1>Карточки товаров</h1><p>Паспорт артикула, текущее состояние, связанные анализы и рабочие заметки.</p></div><button class="primary-action" id="addProduct">＋ Добавить товар</button></div>
-          <div id="productsWorkspace"></div>
-        </section>
-
-        <section class="view" id="view-history">
-          <div class="page-heading compact-heading module-heading"><div><p class="eyebrow">ДИНАМИКА РЕШЕНИЙ</p><h1>История анализов</h1><p>Сохранённые срезы магазина и изменения показателей между проверками.</p></div><button class="ghost-button" id="exportHistory">Выгрузить историю</button></div>
-          <div id="historyWorkspace"></div>
-        </section>
-
-        <section class="view" id="view-stock">
-          <div class="page-heading compact-heading module-heading"><div><p class="eyebrow">ДОСТУПНОСТЬ ТОВАРОВ</p><h1>Контроль остатков</h1><p>Нулевые размеры, критический запас и избыточные остатки по последнему анализу.</p></div><button class="ghost-button" id="exportStock">Выгрузить CSV</button></div>
-          <div id="stockWorkspace"></div>
-        </section>
-
-        <section class="view" id="view-calendar">
-          <div class="page-heading compact-heading module-heading"><div><p class="eyebrow">СРОКИ И СОБЫТИЯ</p><h1>Календарь магазина</h1><p>Поставки, примерки, запуски, повторные анализы и контрольные даты.</p></div><button class="primary-action" id="addCalendarEvent">＋ Добавить событие</button></div>
-          <div id="calendarWorkspace"></div>
-        </section>
-
-        <section class="view" id="view-finance">
-          <div class="page-heading compact-heading module-heading"><div><p class="eyebrow">ЭКОНОМИКА ЕДИНИЦЫ</p><h1>Финансы товара</h1><p>Прибыль, маржинальность, рентабельность и минимальная цена без сложных таблиц.</p></div></div>
-          <div id="financeWorkspace"></div>
-        </section>
-
-        <section class="view" id="view-knowledge">
-          <div class="page-heading compact-heading module-heading"><div><p class="eyebrow">ИНСТРУКЦИИ И ШАБЛОНЫ</p><h1>База знаний</h1><p>Рабочие регламенты, чек-листы и собственные инструкции в одном месте.</p></div><button class="primary-action" id="addKnowledge">＋ Новая инструкция</button></div>
-          <div id="knowledgeWorkspace"></div>
-        </section>
-
-        <section class="view rest-view" id="view-rest">
-          <div class="rest-shell">
-            <div class="rest-stage" id="restStage">
-              <div class="rest-canvas" id="restCanvas" aria-label="Интерактивная трёхмерная комната питомца"></div>
-              <div class="rest-stage-shade"></div>
-              <header class="rest-stage-head">
-                <div><p class="eyebrow">MYWORKSPACE · LIVING SPACE</p><h1>Дом питомцев</h1><p>Личное пространство для короткой паузы и живого взаимодействия.</p></div>
-                <div class="rest-wallet"><span>НАГРАДЫ</span><strong><i>✦</i><b id="restCoins">0</b></strong></div>
-              </header>
-              <div class="rest-pet-status">
-                <span class="rest-avatar">✦</span><div><small id="restPetMood">РАД ВАС ВИДЕТЬ</small><strong id="restPetName">Ваш друг</strong><p id="restPetState">Исследует комнату</p></div>
-              </div>
-              <div class="rest-scene-hint" id="restSceneHint"><span>↗</span><p><strong>Комната интерактивна</strong>Нажимайте на мяч, миску, лежанку, окно и светильник.</p></div>
-              <div class="rest-game-hud" id="restGameHud" aria-live="polite">
-                <div><span>СВЕТОВОЙ СЛЕД</span><strong id="restGameScore">000</strong></div>
-                <div class="rest-game-combo"><small>СЕРИЯ</small><b id="restGameCombo">×1</b></div>
-                <div class="rest-game-timer"><i id="restGameTimerRing"></i><b id="restGameTimer">30</b></div>
-                <button type="button" id="restGameExit" aria-label="Завершить игру">×</button>
-              </div>
-              <div class="rest-action-dock" aria-label="Действия с питомцем">
-                <button type="button" data-rest-action="call"><span>♡</span><b>Позвать</b></button>
-                <button type="button" data-rest-action="ball"><span>●</span><b>Бросить мяч</b></button>
-                <button type="button" data-rest-action="feed"><span>◒</span><b>Угостить</b></button>
-                <button type="button" data-rest-action="paw"><span>♧</span><b>Дать лапу</b></button>
-                <button type="button" data-rest-action="game"><span>✦</span><b>Играть</b></button>
-                <button type="button" data-rest-action="talk"><span>···</span><b>Поговорить</b></button>
-                <button type="button" data-rest-action="sleep"><span>☾</span><b>Отдых</b></button>
-              </div>
-              <section class="rest-dialog" id="restDialog" aria-label="Разговор с питомцем" aria-hidden="true">
-                <header><div class="rest-dialog-avatar">✦</div><div><small>РЯДОМ С ВАМИ</small><strong id="restDialogName">Ваш друг</strong></div><button type="button" id="restDialogClose" aria-label="Закрыть разговор">×</button></header>
-                <div class="rest-dialog-messages" id="restDialogMessages"></div>
-                <div class="rest-dialog-topics" aria-label="Темы разговора"><button type="button" data-rest-topic="support">Нужен совет</button><button type="button" data-rest-topic="story">Расскажи историю</button><button type="button" data-rest-topic="break">Давай отдохнём</button></div>
-                <form id="restDialogForm"><input id="restDialogInput" maxlength="180" autocomplete="off" placeholder="Напишите что-нибудь…"><button type="submit" aria-label="Отправить">→</button></form>
-              </section>
-              <div class="rest-loading" id="restLoading"><span></span><strong>Создаём пространство</strong><small>Свет · материалы · анимации</small></div>
-            </div>
-            <aside class="rest-panel">
-              <nav class="rest-tabs" aria-label="Панель зоны отдыха"><button class="is-active" type="button" data-rest-tab="today">Сегодня</button><button type="button" data-rest-tab="shop">Магазин</button><button type="button" data-rest-tab="interior">Интерьер</button></nav>
-              <section class="rest-panel-view is-active" data-rest-panel="today">
-                <div class="rest-panel-title"><p class="eyebrow">НЕБОЛЬШИЕ ЦЕЛИ</p><h2>Сегодня вместе</h2><span id="restDailyProgress">0 / 3</span></div>
-                <div class="rest-dailies" id="restDailies"></div>
-                <div class="rest-bond"><div class="rest-bond-medal"><span>✦</span><b id="restLevel">1</b></div><div><small>УРОВЕНЬ ДРУЖБЫ</small><strong id="restBondTitle">Новое знакомство</strong><i><em id="restXpBar"></em></i><p><span id="restXpValue">0</span> / <span id="restXpNext">60</span> XP</p></div><button type="button" data-rest-start-game>Тренировка ↗</button></div>
-                <div class="rest-needs"><div><span>Настроение</span><b id="restMoodValue">82%</b><i><em id="restMoodBar"></em></i></div><div><span>Энергия</span><b id="restEnergyValue">76%</b><i><em id="restEnergyBar"></em></i></div><div><span>Сытость</span><b id="restHungerValue">72%</b><i><em id="restHungerBar"></em></i></div></div>
-                <div class="rest-journal"><span>ДНЕВНИК</span><p id="restJournal">Здесь появятся маленькие события вашего общего дня.</p></div>
-              </section>
-              <section class="rest-panel-view" data-rest-panel="shop">
-                <div class="rest-panel-title"><p class="eyebrow">КОЛЛЕКЦИЯ</p><h2>Предметы для дома</h2><span>без доната</span></div>
-                <div class="rest-shop" id="restShop"></div>
-              </section>
-              <section class="rest-panel-view" data-rest-panel="interior">
-                <div class="rest-panel-title"><p class="eyebrow">АТМОСФЕРА</p><h2>Настроение комнаты</h2><span>3 сцены</span></div>
-                <div class="rest-themes"><button type="button" class="is-active" data-rest-theme="day"><span class="theme-day"></span><strong>Светлый день</strong><small>Спокойный рабочий ритм</small></button><button type="button" data-rest-theme="evening"><span class="theme-evening"></span><strong>Тёплый вечер</strong><small>Мягкий свет и камин</small></button><button type="button" data-rest-theme="night"><span class="theme-night"></span><strong>Звёздная ночь</strong><small>Неон и глубокое небо</small></button></div>
-                <div class="rest-quality"><div><strong>Живая сцена</strong><small>Динамический свет, частицы и тени</small></div><span>60 FPS</span></div>
-              </section>
-            </aside>
-          </div>
-        </section>
-
-        <section class="view" id="view-fbs">
-          <div class="page-heading compact-heading"><div><p class="eyebrow">РАБОЧИЕ ТАБЛИЦЫ</p><h1>FBS</h1><p>Прямой доступ к основным таблицам для хранения и планирования перемещений.</p></div><a class="primary-action link-button" href="https://docs.google.com/spreadsheets/d/11uwbxfXosJYZhhvdE2XSxU9wgYMv_jTW6oVlf1D_BBE/edit?gid=0#gid=0" target="_blank" rel="noreferrer">Открыть Google Таблицы ↗</a></div>
-          <div class="fbs-overview"><div class="fbs-number">FBS<span>/</span>02</div><div><span class="eyebrow">ЕДИНАЯ РАБОЧАЯ ЗОНА</span><h2>Две задачи — одна точка входа</h2><p>Каждая карточка ведёт в свою рабочую таблицу. Они открываются в новой вкладке, поэтому MyWorkspace остаётся доступен.</p></div></div>
-          <div class="sheet-grid">
-            <a class="sheet-card" href="https://docs.google.com/spreadsheets/d/11uwbxfXosJYZhhvdE2XSxU9wgYMv_jTW6oVlf1D_BBE/edit?gid=0#gid=0" target="_blank" rel="noreferrer"><span class="sheet-index">01</span><div class="sheet-icon"><svg><use href="#icon-table"/></svg></div><div><span class="tool-kicker">УЧЁТ И ХРАНЕНИЕ</span><h3>Таблица хранения FBS</h3><p>Рабочее пространство для учёта товаров и адресного хранения.</p></div><span class="sheet-open">Открыть таблицу <svg><use href="#icon-external"/></svg></span></a>
-            <a class="sheet-card" href="https://docs.google.com/spreadsheets/d/1xzmsRY0EJ8xUCMO925pe2lJJOYjqAQdjcTYx-Sl2Yus/edit?usp=drive_link" target="_blank" rel="noreferrer"><span class="sheet-index">02</span><div class="sheet-icon violet"><svg><use href="#icon-convert"/></svg></div><div><span class="tool-kicker">ПЛАНИРОВАНИЕ</span><h3>Таблица планирования перемещений</h3><p>Подготовка и контроль перемещений между зонами хранения.</p></div><span class="sheet-open">Открыть таблицу <svg><use href="#icon-external"/></svg></span></a>
-          </div>
-          <div class="fbs-note"><span>i</span><p><strong>Полезно знать</strong> Первая карточка открывает хранение FBS, вторая — отдельную таблицу планирования перемещений.</p></div>
         </section>
       </main>
+
+      <footer class="workspace-status">
+        <span><i class="status-dot" aria-hidden="true"></i>Рабочая среда</span>
+        <span>2.0.0 Foundation</span>
+      </footer>
     </div>
-    <div class="onboarding-backdrop is-hidden" id="profileModal" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
-      <form class="profile-card" id="profileForm">
-        <div class="profile-logo"><div class="brand-mark"><span></span><span></span><span></span></div></div>
-        <p class="eyebrow">ВАШЕ РАБОЧЕЕ ПРОСТРАНСТВО</p>
-        <h2 id="profileTitle">Добро пожаловать в MyWorkspace</h2>
-        <p id="profileText">Давайте познакомимся — так рабочее пространство сможет обращаться к вам по имени.</p>
-        <label><span>Ваше имя</span><input id="profileName" maxlength="32" autocomplete="given-name" placeholder="Например, Олеся" required /></label>
-        <small>Имя сохранится только в этом браузере.</small>
-        <button class="profile-pet-button" type="button" id="openPetEditor"><span>✦</span><div><strong id="profilePetAction">Создать своего 3D-питомца</strong><small>Объёмный котик или собачка, которые будут рядом во время работы</small></div><b>→</b></button>
-        <div class="profile-actions"><button class="ghost-button is-hidden" type="button" id="cancelProfile">Отмена</button><button class="primary-action" type="submit" id="saveProfile">Продолжить →</button></div>
-      </form>
-    </div>
-    <div class="pet-editor-backdrop is-hidden" id="petEditorModal" role="dialog" aria-modal="true" aria-labelledby="petEditorTitle">
-      <form class="pet-editor" id="petEditorForm">
-        <div class="pet-editor-head"><div><p class="eyebrow">MYWORKSPACE · 3D SIM-PET</p><h2 id="petEditorTitle">Создайте виртуального друга</h2><p>Настройте объёмную модель, внешность и характер. Всё сохранится только в этом браузере.</p></div><button type="button" id="closePetEditor" aria-label="Закрыть редактор">×</button></div>
-        <div class="pet-editor-body">
-          <div class="pet-studio">
-            <div class="pet-preview-stage"><div class="pet-preview-toolbar"><span class="pet-preview-status" id="petPreviewStatus">ЛЮБОПЫТНЫЙ ПОМОЩНИК</span><span class="pet-preview-3d">3D · REAL TIME</span></div><div class="pet-preview-art" id="petPreviewArt"></div><strong id="petPreviewName">Ваш питомец</strong><small id="petPreviewBreed">Выберите котика или собачку</small><em>Потяните модель мышкой, чтобы рассмотреть её</em></div>
-            <div class="pet-studio-note"><span>i</span><p><strong>Как он будет жить</strong> Гуляет внизу экрана, дышит, моргает, следит за курсором и реагирует на клики. В аналитике садится рядом и подсказывает следующий шаг.</p></div>
-          </div>
-          <div class="pet-controls">
-            <fieldset><legend>Кого создаём</legend><div class="pet-species-switch"><label><input type="radio" name="petSpecies" value="dog" checked /><span>🐶 Собачка</span></label><label><input type="radio" name="petSpecies" value="cat" /><span>🐱 Котик</span></label></div></fieldset>
-            <div class="pet-form-grid two"><label><span>Имя питомца</span><input id="petName" maxlength="20" placeholder="Например, Тедди" required /></label><label><span>Порода</span><select id="petBreed"></select></label></div>
-            <div class="pet-color-grid"><label><span>Основной окрас</span><input id="petCoat" type="color" value="#d49a60" /></label><label><span>Отметины</span><input id="petAccent" type="color" value="#fff1d4" /></label><label><span>Цвет глаз</span><input id="petEyes" type="color" value="#3d2b1f" /></label></div>
-            <div class="pet-form-grid two"><label><span>Рисунок окраса</span><select id="petMarking"><option value="muzzle">Светлая мордочка</option><option value="blaze">Полоска на лбу</option><option value="mask">Маска вокруг глаз</option><option value="socks">Светлые лапки</option><option value="tabby">Полоски</option><option value="patches">Пятнышки</option><option value="solid">Однотонный</option></select></label><label><span>Форма глаз</span><select id="petEyeStyle"><option value="bright">Большие выразительные</option><option value="round">Круглые добрые</option><option value="almond">Миндалевидные</option></select></label></div>
-            <div class="pet-form-grid two"><label><span>Аксессуар</span><select id="petAccessory"><option value="blue">Синий ошейник</option><option value="rose">Розовый ошейник</option><option value="mint">Мятный ошейник</option><option value="navy">Тёмный ошейник</option><option value="none">Без аксессуара</option></select></label><label><span>Характер</span><select id="petPersonality"><option value="helper">Заботливый помощник</option><option value="curious">Любопытный исследователь</option><option value="calm">Спокойный наблюдатель</option><option value="playful">Игривый непоседа</option></select></label></div>
-            <label class="pet-enabled-toggle"><input id="petEnabled" type="checkbox" checked /><span><strong>Показывать питомца в MyWorkspace</strong><small>Настройку можно изменить в любой момент через профиль.</small></span></label>
-          </div>
-        </div>
-        <div class="pet-editor-actions"><button class="ghost-button" type="button" id="cancelPetEditor">Отмена</button><button class="primary-action" type="submit">Сохранить питомца</button></div>
-      </form>
-    </div>
-    <div class="pet-companion is-hidden" id="petCompanion" aria-live="polite">
-      <div class="pet-message is-hidden" id="petMessage"><button type="button" id="closePetMessage" aria-label="Закрыть подсказку">×</button><strong id="petMessageName"></strong><p id="petMessageText"></p></div>
-      <button class="pet-character" id="petCharacter" type="button" aria-label="Питомец"><span class="pet-runtime-art" id="petRuntimeArt"></span><span class="pet-name-tag" id="petNameTag"></span><span class="pet-heart" aria-hidden="true">♥</span></button>
-    </div>
-    <div class="pet-hub-backdrop is-hidden" id="petHub" role="dialog" aria-modal="true" aria-labelledby="petHubTitle">
-      <section class="pet-hub-panel">
-        <header class="pet-hub-head"><div><p class="eyebrow">MYWORKSPACE · COMPANION</p><h2 id="petHubTitle">Время с питомцем</h2><p id="petHubSubtitle">Небольшая пауза без выхода из рабочего пространства</p></div><button type="button" id="closePetHub" aria-label="Закрыть центр питомца">×</button></header>
-        <nav class="pet-hub-tabs" aria-label="Разделы питомца"><button class="is-active" type="button" data-pet-tab="talk">Диалог</button><button type="button" data-pet-tab="care">Забота</button><button type="button" data-pet-tab="home">Домик</button><button type="button" data-pet-tab="memories">Воспоминания</button></nav>
-        <div class="pet-hub-content">
-          <section class="pet-hub-view is-active" data-pet-view="talk">
-            <div class="pet-talk-hero"><div class="pet-hub-art" id="petHubArt"></div><div><span id="petMoodLabel">Рад вас видеть</span><strong id="petHubName">Ваш друг</strong><small id="petHubBreed"></small></div></div>
-            <div class="pet-chat-log" id="petChatLog" aria-live="polite"></div>
-            <div class="pet-topic-list" id="petTopicList"><button type="button" data-pet-topic="break">Хочу немного отдохнуть</button><button type="button" data-pet-topic="story">Расскажи историю</button><button type="button" data-pet-topic="work">Помоги с работой</button><button type="button" data-pet-topic="mood">Как ты себя чувствуешь?</button></div>
-            <form class="pet-chat-form" id="petChatForm"><input id="petChatInput" maxlength="180" autocomplete="off" placeholder="Напишите питомцу…" aria-label="Сообщение питомцу" /><button type="submit">Отправить</button></form>
-          </section>
-          <section class="pet-hub-view" data-pet-view="care">
-            <div class="pet-section-heading"><div><p class="eyebrow">СОСТОЯНИЕ</p><h3>Забота без обязательств</h3></div><span id="petBondLevel">Уровень дружбы 1</span></div>
-            <div class="pet-stat-grid" id="petStatGrid"></div>
-            <div class="pet-care-actions"><button type="button" data-care="feed"><span>🥨</span><strong>Угостить</strong><small>Сытость и настроение</small></button><button type="button" data-care="pet"><span>♡</span><strong>Погладить</strong><small>Доверие и дружба</small></button><button type="button" data-care="play"><span>●</span><strong>Поиграть</strong><small>Веселье и энергия</small></button><button type="button" data-care="rest"><span>☾</span><strong>Отдохнуть</strong><small>Восстановить силы</small></button></div>
-            <div class="pet-break-card"><div><span class="pet-breathe-orb" id="petBreatheOrb"></span><div><strong id="petBreakTitle">Минутка спокойствия</strong><small id="petBreakText">Подышите вместе с питомцем в течение минуты.</small></div></div><button type="button" id="startPetBreak">Начать</button></div>
-          </section>
-          <section class="pet-hub-view" data-pet-view="home">
-            <div class="pet-section-heading"><div><p class="eyebrow">ЛИЧНОЕ ПРОСТРАНСТВО</p><h3>Домик питомца</h3></div><span id="petHomeProgress">3 предмета</span></div>
-            <div class="pet-room" id="petRoom" data-theme="morning"><div class="pet-room-window"><i></i></div><div class="pet-room-shelf"><i></i><i></i><i></i></div><div class="pet-room-plant">✦</div><div class="pet-room-bed"></div><div class="pet-room-bowl"></div><div class="pet-room-toy"></div><div class="pet-room-art" id="petRoomArt"></div></div>
-            <div class="pet-home-controls"><fieldset><legend>Атмосфера</legend><div><button class="is-selected" type="button" data-room-theme="morning">Утро</button><button type="button" data-room-theme="evening">Вечер</button><button type="button" data-room-theme="forest">Лес</button></div></fieldset><fieldset><legend>Предметы</legend><div id="petFurnitureList"></div></fieldset></div>
-          </section>
-          <section class="pet-hub-view" data-pet-view="memories">
-            <div class="pet-section-heading"><div><p class="eyebrow">НАША ИСТОРИЯ</p><h3>Воспоминания и награды</h3></div><span id="petMemoryCount">0 событий</span></div>
-            <div class="pet-achievements" id="petAchievements"></div><div class="pet-memory-list" id="petMemoryList"></div>
-          </section>
-        </div>
-      </section>
-    </div>
-    <div class="tour-layer is-hidden" id="tourLayer" aria-live="polite">
-      <div class="tour-shade"></div>
-      <div class="tour-card" id="tourCard" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
-        <div class="tour-top"><span id="tourCounter">1 из 5</span><button id="skipTour" aria-label="Закрыть обучение">×</button></div>
-        <div class="tour-icon" id="tourIcon">⌂</div>
-        <h2 id="tourTitle">Всё под рукой</h2>
-        <p id="tourText"></p>
-        <div class="tour-actions"><button class="ghost-button" id="prevTour">← Назад</button><button class="primary-action" id="nextTour">Далее →</button></div>
-      </div>
-    </div>
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <div class="module-modal is-hidden" id="moduleModal" role="dialog" aria-modal="true" aria-labelledby="moduleModalTitle"><div class="module-dialog"><div class="module-dialog-head"><div><span class="eyebrow" id="moduleModalEyebrow">MYWORKSPACE</span><h2 id="moduleModalTitle">Редактирование</h2></div><button type="button" id="closeModuleModal" aria-label="Закрыть">×</button></div><div id="moduleModalBody"></div></div></div>
-    <script type="module" src="/src/main.js"></script>
+
+    <script type="module" src="/src/workspace.js"></script>
   </body>
 </html>

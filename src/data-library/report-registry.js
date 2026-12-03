@@ -72,6 +72,9 @@ export function createReportRegistry(storage) {
         default: throw new Error('Неизвестный тип отчёта.');
       }
     },
+    remove(reportId) {
+      return storage.remove(reportId);
+    },
     async getOriginal(report) {
       const original = await storage.readOriginal(report.original_ref);
       if (!original) throw new Error('Оригинал файла отсутствует в локальном хранилище.');

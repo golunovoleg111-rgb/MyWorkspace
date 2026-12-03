@@ -278,3 +278,21 @@ test('local library deletion preserves referenced originals and a missing source
   assert.equal(list.size, 1);
   assert.equal(records.length, 1);
 });
+
+test('Drive read does not fetch package media while permission pagination is unresolved', async () => {
+  const { createGoogleReader } = await import('../src/web-edition/google-reader.js');
+  const requested = [];
+  const reader = createGoogleReader({ fetcher: async url => {
+    requested.push(url);
+    return Response.json({ nextPageToken: 'unknown', permissions: [{ type: 'user' }] });
+  } });
+  await reader.connect({
+    hasGrantedAllScopes: () => true,
+    initTokenClient({ callback }) {
+      return { requestAccessToken: () => callback({ access_token: 'fixture-only', expires_in: 60 }) };
+    },
+  }, 'fixture.apps.googleusercontent.com', 'drive');
+  await assert.rejects(reader.readPrivateBundle('synthetic-id'), /PRIVATE_ACL_UNVERIFIED/);
+  assert.equal(requested.length, 1);
+  assert.match(requested[0], /permissions\?/);
+});

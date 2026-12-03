@@ -136,7 +136,9 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
             </select></label>
           </div>
         </div>
+        <button type="button" class="library-secondary" data-library-export-register disabled>Скачать обезличенный реестр</button>
         <div data-library-list aria-busy="true"></div>
+        <div data-library-pages class="web-actions" hidden></div>
       </section>
       <article class="library-panel library-report" id="library-report-card" data-library-report aria-labelledby="library-report-title" hidden></article>
     </div>
@@ -157,6 +159,10 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
   const filterZone = find('filter-zone');
   const card = find('report');
   const feedback = find('feedback');
+  const pages = find('pages');
+  const register = find('export-register');
+  const pageSize = 25;
+  let page = 0;
   const alert = find('error');
   let reports = [];
   let activeReport;
@@ -168,18 +174,36 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     target.hidden = !value;
   }
 
-  function renderList() {
+  function filteredReports() {
     const query = search.value.trim().toLocaleLowerCase('ru-RU');
-    const filtered = reports.filter(report => report.file_name.toLocaleLowerCase('ru-RU').includes(query)
+    return reports.filter(report => report.file_name.toLocaleLowerCase('ru-RU').includes(query)
       && (!filter.value || report.validation_status === filter.value)
       && (!filterType.value || report.source_type === filterType.value)
       && (!filterZone.value || report.zone === filterZone.value));
+  }
+
+  function renderList() {
+    const filtered = filteredReports();
+    const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1);
+    page = Math.min(page, lastPage);
+    pages.hidden = lastPage === 0;
+    pages.replaceChildren();
+    register.disabled = !filtered.length;
+    if (lastPage) {
+      for (const [label, delta, disabled] of [['Назад', -1, page === 0], ['Далее', 1, page === lastPage]]) {
+        const button = node('button', label, 'library-secondary');
+        button.type = 'button';
+        button.disabled = disabled;
+        button.addEventListener('click', () => { page += delta; renderList(); pages.querySelector('button:not(:disabled)')?.focus(); });
+        pages.append(button);
+      }
+    }
     count.textContent = loadFailed ? '' : `Показано ${number.format(filtered.length)} из ${number.format(reports.length)}`;
     list.replaceChildren();
     if (!filtered.length) {
       let empty = 'Отчётов пока нет. Выберите тип импорта и загрузите файл.';
       if (loadFailed) empty = 'Список отчётов недоступен.';
-      else if (query || filter.value || filterType.value || filterZone.value) empty = 'По заданным условиям отчёты не найдены.';
+      else if (search.value.trim() || filter.value || filterType.value || filterZone.value) empty = 'По заданным условиям отчёты не найдены.';
       list.append(node('p', empty, 'library-empty'));
       return;
     }
@@ -193,7 +217,7 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
       head.append(header);
     }
     const body = table.createTBody();
-    for (const report of filtered) {
+    for (const report of filtered.slice(page * pageSize, (page + 1) * pageSize)) {
       const row = body.insertRow();
       const open = node('button', report.file_name, 'library-open');
       open.type = 'button';
@@ -427,10 +451,31 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     }
   });
 
-  search.addEventListener('input', renderList);
-  filter.addEventListener('change', renderList);
-  filterType.addEventListener('change', renderList);
-  filterZone.addEventListener('change', renderList);
+  function resetPage() { page = 0; renderList(); }
+  search.addEventListener('input', resetPage);
+  filter.addEventListener('change', resetPage);
+  filterType.addEventListener('change', resetPage);
+  filterZone.addEventListener('change', resetPage);
+  register.addEventListener('click', () => {
+    const statuses = ['ACCEPTED', 'PARTIAL', 'QUARANTINE'];
+    const types = ['FBS_INVENTORY', 'PRODUCT_CATALOG', 'FBS_ZONE_STOCK', 'WB_FBS_STOCK', 'WB_FBO_STOCK', 'WB_FBS_ORDERS'];
+    const rows = filteredReports().map(report => ({
+      type: types.includes(report.source_type) ? report.source_type : 'UNKNOWN',
+      zone: isWorkingZone(report.zone) ? report.zone : null,
+      status: statuses.includes(report.validation_status) ? report.validation_status : 'UNKNOWN',
+      errors: Number(report.validation?.error_count) || 0,
+      warnings: Number(report.validation?.warning_count) || 0,
+      incomplete: Number(report.validation?.incomplete_count) || 0,
+    }));
+    const address = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, rows }, null, 2)], { type: 'application/json' }));
+    const link = node('a');
+    link.href = address;
+    link.download = 'anonymous-report-register.json';
+    root.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(address), 1000);
+  });
   list.textContent = 'Загрузка отчётов…';
   registry.list().then(loaded => {
     reports = loaded;

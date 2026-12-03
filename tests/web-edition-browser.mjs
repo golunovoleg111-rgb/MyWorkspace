@@ -127,6 +127,12 @@ try {
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Удалить локальный отчёт' }).click();
   await page.getByText('Отчёт используется в истории расчётов.', { exact: false }).waitFor();
+  const anonReady = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Скачать обезличенный реестр' }).click();
+  const anon = JSON.parse(await readFile(await (await anonReady).path(), 'utf8'));
+  assert.ok(anon.rows.length >= 7);
+  assert.deepEqual(Object.keys(anon.rows[0]), ['type', 'zone', 'status', 'errors', 'warnings', 'incomplete']);
+  assert.ok(!JSON.stringify(anon).includes('office.xlsx'));
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(errors, []);
   console.log('Web Edition browser: all seven sources, diagnostic gate, approved synthetic explicit zero, history reload and three viewport widths passed.');

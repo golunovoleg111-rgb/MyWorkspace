@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Scanner Bridge</title><link rel="stylesheet" href="bridge.css"></head>
+<body>
+<main>
+<h1>Scanner Bridge</h1>
+<p>Откройте Scanner в отдельной авторизованной вкладке. Передайте снимок в MyWorkspace через скачивание и импорт JSON.</p>
+<form id="settings">
+<label>Разрешённый HTTPS origin <input name="origin" type="url" required placeholder="https://scanner.example"></label>
+<label>Префикс QR организации <input name="scope" required placeholder="STORAGE:ACCOUNT:"></label>
+<label>Подтверждённая форма списка boxes <select name="envelope" required><option value="">Выберите после локальной проверки</option><option value="array">Массив верхнего уровня</option><option value="boxes">Объект с массивом boxes</option></select></label>
+<button>Разрешить доступ к указанному сайту</button>
+</form>
+<label>Авторизованная вкладка <select id="tabs"></select></label>
+<button id="refresh" type="button">Обновить список вкладок</button>
+<div><button id="start" type="button">Новый полный сбор</button> <button id="resume" type="button">Продолжить</button> <button id="pause" type="button">Пауза</button> <button id="download" type="button">Скачать JSON</button></div>
+<p id="status" role="status">LIVE_PENDING · Вход проверяется при запросе.</p>
+<pre id="progress"></pre>
+</main><script type="module" src="bridge.js"></script>
+</body></html>

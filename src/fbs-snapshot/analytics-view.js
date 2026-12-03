@@ -87,6 +87,7 @@ function overview(snapshot, metrics) {
     progress.value = ratio;
     progress.setAttribute('aria-label', 'Заполненность рабочих ячеек');
     fill.append(element('strong', percentage, 'analytics-percentage'), progress);
+    if (snapshot.zones.some(zone => zone.id !== 'reserve' && zone.remaining === null)) fill.append(element('p', 'Рабочая зона отсутствует. Заполненность показана по части охвата.', 'analytics-note'));
     fill.append(element('p', `${quantity(metrics.filled_working_cells)} из ${quantity(metrics.working_cells)} рабочих ячеек в снимке. Резерв исключён.`, 'analytics-note'));
   }
 
@@ -203,6 +204,7 @@ export function mountFbsAnalytics(root, registry = createReportRegistry(createIn
       : 'Исторический снимок';
     metadata.append(element('p', description + '. Показатели относятся к интервалу выгрузки.', 'analytics-note'));
     message.replaceChildren();
+    if (result.skippedNewer) metadata.append(element('p', 'Более поздняя выгрузка не прошла проверку и пропущена.', 'analytics-note'));
     dashboard.append(overview(snapshot, metrics));
   }
 

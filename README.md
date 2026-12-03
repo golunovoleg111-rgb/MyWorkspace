@@ -36,3 +36,18 @@ Node-модуле Playwright с установленным Chromium запуст
 Для проверки импорта каталога и поиска запустите `node tests/product-catalog-browser.mjs`.
 
 Для браузерной проверки двух профилей остатков запустите `node tests/fbs-stock-browser.mjs`.
+
+## MW-DEV-006 · локальный checkpoint
+
+Настройка локального сценария, Scanner Bridge и проверки владельцем
+описаны в [USER_GUIDE.txt](USER_GUIDE.txt). Фоновое расписание и автоматическая
+публикация WB в браузере отсутствуют.
+
+```bash
+node --test tests/data-library.mjs tests/fbs-snapshot.mjs tests/product-catalog.mjs tests/fbs-stock.mjs tests/web-edition.mjs
+node scripts/build-scanner-bridge.mjs
+```
+
+Сборка расширения создаёт `dist-extension/scanner-bridge` без операционных
+данных. Новый браузерный сценарий выполняется командой
+`node tests/web-edition-browser.mjs` на production preview.

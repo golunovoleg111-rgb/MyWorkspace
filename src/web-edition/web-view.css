@@ -1,0 +1,11 @@
+.web-operation{display:grid;gap:12px;margin:16px 0}
+.web-operation h2{margin:0}
+.web-operation p,.web-source small{color:var(--muted)}
+.web-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.web-source{min-width:0;display:grid;gap:4px;padding:8px;border:1px solid var(--border);border-radius:8px}
+.web-operation label{display:grid;gap:4px;min-width:0;max-width:100%;font-size:.875rem}
+.web-operation input,.web-operation select{color:var(--text);background:var(--canvas);border:1px solid var(--border);border-radius:6px;padding:7px;min-width:0;max-width:100%;font:inherit}
+.web-operation input[type=checkbox]{justify-self:start}
+.web-actions{display:flex;flex-wrap:wrap;gap:6px}
+.web-data{display:grid;gap:8px;min-width:0}
+.web-status{overflow-wrap:anywhere}

@@ -28,7 +28,7 @@ export async function selectFbsReport(orderedReports, getOriginal, reportId) {
   let fallback = null;
   for (const entry of orderedReports) {
     const selection = await load(entry);
-    if (selection.snapshot) return selection;
+    if (selection.snapshot) return { ...selection, skippedNewer: Boolean(fallback) };
     fallback ??= selection;
   }
   return fallback;

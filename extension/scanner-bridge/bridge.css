@@ -1,0 +1,1 @@
+:root{color-scheme:dark;font:16px system-ui;background:#1a2131;color:#eef3ff}main{max-width:760px;margin:32px auto;padding:16px}form{display:grid;gap:12px;padding:16px;border:1px solid #536991;margin-bottom:16px}label{display:grid;gap:6px}button,input,select{font:inherit;padding:8px;margin:4px 0}pre{white-space:pre-wrap}p{line-height:1.55}

@@ -1,3 +1,5 @@
+import { WB_FBO_STOCK, WB_FBS_ORDERS } from '../web-edition/wb-reports.js';
+import { mountReportPreview } from './report-preview.js';
 import './library.css';
 import { createIndexedDbStorage } from './indexeddb-storage.js';
 import { createReportRegistry } from './report-registry.js';
@@ -92,6 +94,8 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
             <option value="PRODUCT_CATALOG">Номенклатура (.xlsx)</option>
             <option value="FBS_ZONE_STOCK">Остаток зоны Scanner (.xlsx)</option>
             <option value="WB_FBS_STOCK">Заявленный остаток WB FBS (.xlsx)</option>
+            <option value="WB_FBO_STOCK">Остатки WB FBO (.xlsx)</option>
+            <option value="WB_FBS_ORDERS">Сборочные задания WB FBS (.xlsx)</option>
           </select>
           <div class="library-zone" data-library-zone-control hidden>
             <label for="library-stock-zone">Рабочая зона</label>
@@ -115,6 +119,14 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
           <div><h2 id="library-reports-title">Импортированные отчёты</h2><p data-library-count></p></div>
           <div class="library-filters">
             <label>Имя файла<input type="search" placeholder="Поиск по имени" data-library-search></label>
+            <label><span id="library-filter-type-label">Тип источника</span><select data-library-filter-type aria-labelledby="library-filter-type-label">
+              <option value="">Все источники</option>
+              <option>FBS_INVENTORY</option><option>PRODUCT_CATALOG</option><option>FBS_ZONE_STOCK</option>
+              <option>WB_FBS_STOCK</option><option>WB_FBO_STOCK</option><option>WB_FBS_ORDERS</option>
+            </select></label>
+            <label><span id="library-filter-zone-label">Зона</span><select data-library-filter-zone aria-labelledby="library-filter-zone-label">
+              <option value="">Все зоны</option><option value="office">Офис</option><option value="warehouse2">Склад №2</option>
+            </select></label>
             <label><span id="library-filter-label">Статус проверки</span><select data-library-filter aria-labelledby="library-filter-label">
               <option value="">Все статусы</option>
               <option value="ACCEPTED">ACCEPTED</option>
@@ -139,6 +151,8 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
   const count = find('count');
   const search = find('search');
   const filter = find('filter');
+  const filterType = find('filter-type');
+  const filterZone = find('filter-zone');
   const card = find('report');
   const feedback = find('feedback');
   const alert = find('error');
@@ -155,13 +169,15 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
   function renderList() {
     const query = search.value.trim().toLocaleLowerCase('ru-RU');
     const filtered = reports.filter(report => report.file_name.toLocaleLowerCase('ru-RU').includes(query)
-      && (!filter.value || report.validation_status === filter.value));
+      && (!filter.value || report.validation_status === filter.value)
+      && (!filterType.value || report.source_type === filterType.value)
+      && (!filterZone.value || report.zone === filterZone.value));
     count.textContent = loadFailed ? '' : `Показано ${number.format(filtered.length)} из ${number.format(reports.length)}`;
     list.replaceChildren();
     if (!filtered.length) {
       let empty = 'Отчётов пока нет. Выберите тип импорта и загрузите файл.';
       if (loadFailed) empty = 'Список отчётов недоступен.';
-      else if (query || filter.value) empty = 'По заданным условиям отчёты не найдены.';
+      else if (query || filter.value || filterType.value || filterZone.value) empty = 'По заданным условиям отчёты не найдены.';
       list.append(node('p', empty, 'library-empty'));
       return;
     }
@@ -184,12 +200,22 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
       open.addEventListener('click', () => {
         selectReport(report);
         card.querySelector('h2').focus();
+        registry.inspect(report).then(verified => {
+          if (activeReport !== report) return;
+          if (verified.report.validation_status === report.validation_status
+              && JSON.stringify(verified.report.validation) === JSON.stringify(report.validation)) {
+            card.querySelector('.library-facts').append(pair('Проверка оригинала', 'Текущая редакция · правила Web 1'));
+          } else selectReport({ ...report, ...verified.report, validator_checked: true });
+        }).catch(() => {
+          if (activeReport !== report) return;
+          card.append(node('p', 'Повторная проверка не завершена. Проверьте доступность и хэш оригинала.', 'library-error'));
+        });
       });
       const name = row.insertCell();
       name.append(open, node('small', report.source_type, 'library-source'));
       row.insertCell().append(statusBadge(report.validation_status));
       row.insertCell().append(date(report.imported_at));
-      row.insertCell().append((report.source_type === PRODUCT_CATALOG || isStockReport(report.source_type))
+      row.insertCell().append((report.source_type !== 'FBS_INVENTORY')
         ? node('span', 'Дата исходных данных неизвестна')
         : date(report.started_at, true));
     }
@@ -238,14 +264,18 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
 
     const isCatalog = report.source_type === PRODUCT_CATALOG;
     const isStock = isStockReport(report.source_type);
+    const isOrders = report.source_type === WB_FBS_ORDERS;
+    const isFbo = report.source_type === WB_FBO_STOCK;
+    const isWb = isOrders || isFbo;
     const isZoneStock = report.source_type === FBS_ZONE_STOCK;
     const facts = node('dl', null, 'library-facts');
     facts.append(
       pair('Источник', report.source_type),
       pair('Версия формата', report.format_version ?? '—'),
+      ...(report.validator_checked ? [pair('Проверка оригинала', 'Текущая редакция · правила Web 1')] : []),
       pair('Размер', `${number.format(report.size_bytes)} байт`),
       pair('Дата импорта', date(report.imported_at)),
-      ...(isCatalog || isStock ? [pair('Исходные данные', 'Дата исходных данных неизвестна')] : [
+      ...(isCatalog || isStock || isWb ? [pair('Исходные данные', 'Дата исходных данных неизвестна')] : [
         pair('Начало выгрузки', date(report.started_at, true)),
         pair('Завершение выгрузки', date(report.finished_at, true)),
       ]),
@@ -265,7 +295,7 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
       metrics.append(pair(isZoneStock ? 'Учётный остаток зоны' : 'Заявленный остаток WB FBS',
         number.format(typeof total === 'string' ? BigInt(total) : total)));
     }
-    const metricLabels = isStock ? STOCK_METRICS : isCatalog ? CATALOG_METRICS : METRICS;
+    const metricLabels = isStock ? STOCK_METRICS : isCatalog ? CATALOG_METRICS : isWb ? { rows: 'Строки', accepted_rows: 'Распознано' } : METRICS;
     for (const [field, label] of Object.entries(metricLabels)) {
       const value = validation.stats[field];
       metrics.append(pair(label, value == null ? '—' : number.format(typeof value === 'string' ? BigInt(value) : value)));
@@ -292,7 +322,11 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
       }
       results.append(diagnostics);
     }
-    if (isStock) {
+    if (isWb) {
+      results.append(node('p', isOrders
+        ? 'Исходный файл заказов остаётся в локальной библиотеке. Обзор показывает только учётные поля.'
+        : 'Остаток РФ и транзиты показаны отдельно. Заявленные числа не подтверждают доступность продажи.', 'library-note'));
+    } else if (isStock) {
       results.append(node('p', isZoneStock
         ? 'ACCEPTED подтверждает структуру отчёта. Полнота, актуальность и доступность продажи неизвестны.'
         : 'ACCEPTED подтверждает структуру отчёта. Остатки заявлены на WB. Физический запас и активность листинга требуют отдельного подтверждения.', 'library-note'));
@@ -301,11 +335,20 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
       : 'ACCEPTED подтверждает прохождение структурных проверок. Актуальность остатков, физическая ревизия и возможность обновления Wildberries требуют отдельного подтверждения.', 'library-note'));
     card.replaceChildren(heading, downloadError, facts, metrics, results);
     card.hidden = false;
-    if ((isCatalog || isStock) && report.validation_status === 'ACCEPTED') {
+    if ((isCatalog || isStock || isWb) && report.validation_status === 'ACCEPTED') {
       const preview = node('section', null, 'library-catalog-preview');
       card.append(preview);
       if (isCatalog) mountCatalogPreview(preview, report, registry);
-      else mountStockPreview(preview, report, registry);
+      else if (isStock) mountStockPreview(preview, report, registry);
+      else mountReportPreview(preview, {
+        title: isOrders ? 'Учётные данные заданий' : 'Строки WB FBO', searchLabel: 'Поиск в отчёте',
+        placeholder: 'Артикул или размер', searchFields: ['seller_article', 'size_raw'],
+        columns: isOrders
+          ? [['seller_article', 'Артикул'], ['size_raw', 'Размер'], ['status_raw', 'Статус'], ['row', 'Строка XLSX']]
+          : [['barcode', 'Баркод'], ['seller_article', 'Артикул'], ['rf_qty', 'РФ'], ['transit_customer', 'К получателям'],
+            ['transit_return', 'Возвраты'], ['tracked_qty', 'Условный итог'], ['excluded_qty', 'Вне РФ'], ['row', 'Строка XLSX']],
+        async load() { return (await registry.inspect(report)).snapshot; },
+      });
     }
   }
 
@@ -363,6 +406,8 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
 
   search.addEventListener('input', renderList);
   filter.addEventListener('change', renderList);
+  filterType.addEventListener('change', renderList);
+  filterZone.addEventListener('change', renderList);
   list.textContent = 'Загрузка отчётов…';
   registry.list().then(loaded => {
     reports = loaded;

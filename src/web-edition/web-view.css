@@ -9,3 +9,5 @@
 .web-actions{display:flex;flex-wrap:wrap;gap:6px}
 .web-data{display:grid;gap:8px;min-width:0}
 .web-status{overflow-wrap:anywhere}
+.web-pool{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;min-width:0;border:1px solid var(--border);border-radius:8px}
+.web-pool label,.web-grid label{overflow-wrap:anywhere}

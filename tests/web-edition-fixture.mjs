@@ -31,18 +31,24 @@ export function fboRow() {
 export function makeFbo(rows = [FBO_HEADERS, fboRow()], merge = 'A1:A1') {
   const parts = unzipSync(stockWorkbook(rows, { dimension: 'A1' }));
   const key = 'xl/worksheets/sheet1.xml';
-  parts[key] = strToU8(strFromU8(parts[key]).replace('</worksheet>', `<mergeCells><mergeCell ref="${merge}"/></mergeCells></worksheet>`));
+  const ranges = [merge].flat().map(ref => `<mergeCell ref="${ref}"/>`).join('');
+  parts[key] = strToU8(strFromU8(parts[key]).replace('</worksheet>', `<mergeCells>${ranges}</mergeCells></worksheet>`));
   return zipSync(parts);
 }
 
 export function inputBooks(base = 1, orderRows = [orderRow()]) {
   const stock = value => [cell('inlineStr', TEST_BARCODE), cell('n', value)];
+  const wbStock = wbRow(1, 6);
+  wbStock[6] = 'TEST-1';
+  const sparse = fboRow();
+  sparse[5] = '0000000000222';
+  for (let i = 9; i < sparse.length; i++) sparse[i] = null;
   return {
     office: stockWorkbook([scannerHeaders, stock(base)]),
     warehouse2: stockWorkbook([scannerHeaders, stock(0)]),
-    wb: stockWorkbook([wbHeaders, wbRow(1, 6)]),
+    wb: stockWorkbook([wbHeaders, wbStock]),
     orders: stockWorkbook([ORDER_HEADERS, ...orderRows], { dimension: 'A1' }),
-    fbo: makeFbo(),
+    fbo: makeFbo([FBO_HEADERS, fboRow(), sparse]),
     catalog: workbook([{ name: 'Учебный каталог', rows: [headings, product()] }]),
   };
 }

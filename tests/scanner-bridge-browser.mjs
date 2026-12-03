@@ -6,12 +6,15 @@ import { resolve, join } from 'node:path';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const path = resolve('dist-extension/scanner-bridge');
 const browser = await chromium.launchPersistentContext(await mkdtemp(join(tmpdir(), 'mw-bridge-')), {
+  channel: 'chromium',
   executablePath: process.env.MW_CHROMIUM,
+  headless: process.env.MW_BRIDGE_HEADED !== '1',
   args: ['--disable-extensions-except=' + path, '--load-extension=' + path],
   ignoreDefaultArgs: ['--disable-extensions'],
 });
 try {
-  const worker = browser.serviceWorkers()[0] ?? await browser.waitForEvent('serviceworker', { timeout: 5000 });
+  const worker = browser.serviceWorkers().find(entry => entry.url().startsWith('chrome-extension://'))
+    ?? await browser.waitForEvent('serviceworker', { predicate: entry => entry.url().startsWith('chrome-extension://'), timeout: 8000 });
   const page = await browser.newPage();
   await page.goto(worker.url().replace(/open\.js$/, 'bridge.html'));
   await page.getByRole('heading', { name: 'Scanner Bridge' }).waitFor({ timeout: 5000 });

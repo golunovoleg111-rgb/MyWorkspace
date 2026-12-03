@@ -4,8 +4,8 @@ import { createReportRegistry } from '../data-library/report-registry.js';
 import { WB_FBO_STOCK, WB_FBS_ORDERS } from './wb-reports.js';
 import { evening, makeReconciliation } from './operations.js';
 import { buildApprovedOutput, inspectOutputTemplate } from './output.js';
-import { createLocalRuns, exportSummary, stringify, verifySummary } from './run-storage.js';
-import { createGoogleReader, loadGoogleIdentity } from './google-reader.js';
+import { compareRunRows, createLocalRuns, createRunLibraryLifecycle, exportSummary, sha256, stringify, verifySummary } from './run-storage.js';
+import { createGoogleReader, loadGoogleIdentity, loadGooglePicker } from './google-reader.js';
 
 const SOURCES = [
   ['office', 'Остаток офиса', 'FBS_ZONE_STOCK', 'office'],
@@ -18,17 +18,22 @@ const SOURCES = [
 ];
 const CONFIRMATIONS = [
   ['morning', 'Утренняя сборка и списание завершены'], ['sorting', 'Подсорт и пополнение завершены'],
-  ['coverage', 'Охват обеих зон и New полный; отсутствующие позиции допускают ноль'],
+  ['coverage', 'Подтверждён полный охват обеих зон и заказов New'],
+  ['missingMeansZero', 'По контракту полных выгрузок зон отсутствие строки означает ноль'],
+  ['disjoint', 'Отчёты охватывают непересекающиеся зоны'],
+  ['sameAccount', 'Подтверждён один кабинет для выбранных источников'],
   ['noPending', 'Перенесённых и ещё не списанных заказов нет'],
   ['cutoffStable', 'Отсечки согласованы; переходы, отмены и возвраты проверены'],
   ['catalog', 'Идентификация и охват каталога проверены'],
   ['zeros', 'Явные нули разрешены для принятого режима WB'],
   ['approvedTemplate', 'Подтверждаю актуальность выбранного шаблона и режима WB'],
+  ['replaceCoverage', 'Для replace приложен подтверждённый полный целевой список баркодов'],
 ];
 const MUST_CONFIRM = new Set(['office', 'warehouse2', 'orders', 'catalog', 'wb']);
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const registry = createReportRegistry(createIndexedDbStorage());
 const localRuns = createLocalRuns();
+const lifecycle = createRunLibraryLifecycle(registry, localRuns);
 
 function el(tag, value, name) {
   const item = document.createElement(tag);
@@ -65,6 +70,21 @@ function settings() {
     const current = JSON.parse(localStorage.getItem('mw.web.settings') ?? '{}') ?? {};
     return { critical: 5, legacyFbs: 10, legacyFbo: 7, ...current };
   } catch { return { critical: 5, legacyFbs: 10, legacyFbo: 7 }; }
+}
+
+const rulesVersion = 2;
+
+function moscowIso(value) {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value ?? '') ? value + ':00+03:00' : null;
+}
+
+function readLocal(key) {
+  try { return JSON.parse(localStorage.getItem('mw.web.' + key) ?? 'null'); }
+  catch { return null; }
+}
+
+function writeLocal(key, value) {
+  localStorage.setItem('mw.web.' + key, JSON.stringify(value));
 }
 
 function searchTable(where, values, fields) {
@@ -129,6 +149,29 @@ function mountHistory(root) {
       ]);
       const lastGood = runs.find(run => run.mode === 'READY');
       if (lastGood) output.prepend(el('p', `Последний подтверждённый расчёт: ${lastGood.created_at}`));
+      if (runs.length > 1) {
+        const first = el('select');
+        const second = el('select');
+        for (const run of runs) {
+          const caption = `${run.created_at} · ${run.mode} · ${run.id.slice(0, 8)}`;
+          first.append(new Option(caption, run.id));
+          second.append(new Option(caption, run.id));
+        }
+        first.selectedIndex = 1;
+        const delta = el('div', null, 'web-data');
+        output.append(labeled('Предыдущая ревизия', first), labeled('Сравнить с ревизией', second), action('Сравнить сохранённые расчёты', () => {
+          try {
+            const before = runs.find(run => run.id === first.value);
+            const after = runs.find(run => run.id === second.value);
+            searchTable(delta, compareRunRows(before, after), [
+              ['Баркод', row => row.barcode], ['Исходная разность', row => row.earlier],
+              ['Сравниваемая разность', row => row.later], ['Изменение', row => row.delta],
+            ]);
+            const files = run => Object.entries(run.sources).map(([key, source]) => `${key} ${source.sha256}`).join(', ');
+            delta.prepend(el('p', `Контрольные суммы исходной ревизии: ${files(before)}. Сравниваемой ревизии: ${files(after)}. Разность отражает два расчёта.`));
+          } catch (error) { delta.textContent = error.message; }
+        }), delta);
+      }
       if (runs.length) output.append(action('Скачать последний манифест', () => {
         download('local-run-manifest.json', stringify(runs[0]));
       }));
@@ -159,8 +202,12 @@ export function mountOperations(root, control = false) {
       account = el('input');
       account.placeholder = 'Внутренняя отметка кабинета';
       observed = el('input');
-      observed.placeholder = 'ISO 8601 с часовым поясом';
-      if (control) container.append(labeled('Подтверждённый кабинет источника', account), labeled('Фактическая дата источника', observed));
+      observed.type = 'datetime-local';
+      if (control) {
+        container.append(labeled('Подтверждённый кабинет источника', account));
+        if (key !== 'catalog') container.append(labeled('Фактическая дата источника (МСК)', observed));
+      }
+      if (!control && (key === 'office' || key === 'warehouse2')) container.append(labeled('Фактическая дата источника (МСК)', observed));
     }
     sourceControls.set(key, { select, account, observed, status });
   }
@@ -180,6 +227,8 @@ export function mountOperations(root, control = false) {
   const reason = input('Основание подтверждений');
   const template = input('Актуальный XLSX-шаблон WB', 'file');
   template.accept = '.xlsx';
+  const replacement = input('Целевые баркоды для replace (TXT, один на строку)', 'file');
+  replacement.accept = '.txt';
   const mode = el('select');
   mode.append(new Option('Выберите режим WB', ''), new Option('Частичное обновление', 'patch'), new Option('Замена полного охвата', 'replace'));
   ops.append(labeled('Режим WB', mode));
@@ -190,10 +239,34 @@ export function mountOperations(root, control = false) {
     ops.append(labeled(label, field));
     checkboxes.push([key, field]);
   }
-  const comparable = el('input');
-  comparable.type = 'checkbox';
-  if (control) panel.append(form);
-  else panel.append(labeled('Подтверждаю один кабинет и сопоставимость двух XLSX зон для диагностики', comparable));
+  const poolFields = new Map(checkboxes.filter(([key]) => ['coverage', 'missingMeansZero', 'disjoint', 'sameAccount', 'cutoffStable'].includes(key)));
+  if (control) {
+    const saved = readLocal('operator-profile');
+    scope.value = saved?.scope ?? '';
+    sellerWarehouse.value = saved?.warehouse ?? '';
+    const apply = action('Сохранить профиль и применить кабинет к выбранным источникам', () => {
+      if (!scope.value.trim() || !sellerWarehouse.value.trim()) {
+        summary.textContent = 'Укажите кабинет и склад продавца.';
+        return;
+      }
+      try {
+        writeLocal('operator-profile', { scope: scope.value.trim(), warehouse: sellerWarehouse.value.trim() });
+        for (const source of sourceControls.values()) if (source.account && source.select.value) source.account.value = scope.value.trim();
+        invalidate();
+        summary.textContent = 'Кабинет внесён в выбранные отчёты. Отсечки и условия подтверждаются отдельно.';
+      } catch (error) { summary.textContent = error.message; }
+    });
+    ops.prepend(apply);
+    panel.prepend(el('p', '1. Выберите подтверждённые отчёты. 2. Примените кабинет и укажите фактические отсечки в МСК. 3. Проверьте условия и запустите расчёт.'));
+    panel.append(form);
+  } else {
+    panel.append(el('p', 'Рабочая сумма и нули появятся после подтверждения области двух выгрузок.'));
+    const controls = el('fieldset', null, 'web-pool');
+    controls.append(el('legend', 'Подтверждения рабочего пула'), labeled('Кабинет выбранного набора', scope), labeled('Допустимый разрыв, мин', maxSkew));
+    for (const control of poolFields.values()) controls.append(control.parentElement);
+    controls.addEventListener('input', () => invalidate());
+    panel.append(controls);
+  }
   const summary = el('p', null, 'web-status');
   summary.setAttribute('role', 'status');
   const command = el('div', null, 'web-actions');
@@ -213,7 +286,6 @@ export function mountOperations(root, control = false) {
     content.replaceChildren();
     summary.textContent = '';
     if (clearConfirmations) {
-      comparable.checked = false;
       for (const [, field] of checkboxes) field.checked = false;
       for (const control of sourceControls.values()) {
         if (control.account) control.account.value = '';
@@ -222,7 +294,6 @@ export function mountOperations(root, control = false) {
     }
   }
   form.addEventListener('input', () => invalidate());
-  comparable.addEventListener('change', () => invalidate());
   selectors.addEventListener('input', event => {
     invalidate(event.target.tagName === 'SELECT');
     if (event.target.tagName === 'SELECT') {
@@ -242,6 +313,7 @@ export function mountOperations(root, control = false) {
           .filter(entry => entry.source_type === type && (!zone || entry.zone === zone))
           .map(entry => new Option(`${entry.file_name} · импорт ${entry.imported_at.slice(0, 16)} · ${entry.validation_status}`, entry.report_id)));
         if ([...select.options].some(option => option.value === previous)) select.value = previous;
+        else if (previous) select.dispatchEvent(new Event('input', { bubbles: true }));
       }
     } catch (error) { summary.textContent = error.message; }
   }
@@ -251,7 +323,7 @@ export function mountOperations(root, control = false) {
     const inputData = {};
     const manifest = {};
     for (const [key, entry] of selected) {
-      manifest[key] = { report_id: entry.report_id, sha256: entry.sha256, type: entry.source_type, as_of: entry.as_of ?? null, started_at: entry.started_at ?? null, finished_at: entry.finished_at ?? null, received_at: entry.imported_at };
+      manifest[key] = { report_id: entry.report_id, sha256: entry.sha256, type: entry.source_type, zone: entry.zone ?? null, as_of: entry.as_of ?? null, started_at: entry.started_at ?? null, finished_at: entry.finished_at ?? null, received_at: entry.imported_at };
       const source = sourceControls.get(key);
       try {
         const verified = await registry.inspect(entry);
@@ -273,20 +345,35 @@ export function mountOperations(root, control = false) {
       ['Офис', row => row.office], ['Склад №2', row => row.warehouse], ['Рабочий', row => row.work],
       ['WB FBS', row => row.wb], ['РФ FBO', row => row.fbo?.rf_qty], ['К получателям', row => row.fbo?.transit_customer],
       ['Возвраты', row => row.fbo?.transit_return], ['Условный итог FBO', row => row.fbo?.tracked_qty],
-      ['New', row => row.order], ['Качество', row => [row.condition, ...row.issues].join(', ')],
+      ['New', row => row.order], ['Качество', row => [row.condition, row.workQuality, ...row.issues].join(', ')],
       ['Порог FBS / FBO', row => row.thresholds],
       ['Строки XLSX офис / склад №2 / WB', row => Object.values(row.evidence).map(n => n ?? '—').join(' / ')],
       ['QR Scanner / резерв', row => [...row.scanner, ...row.reserve].map(item => item.qr).join(', ')],
     ];
+    const zoneEvidence = model.rows.flatMap(row => Object.entries(row.zoneComparison)
+      .filter(([, value]) => value.difference !== 'BOTH_ABSENT').map(([zone, value]) => ({ barcode: row.barcode, zone, ...value })));
     const tabs = [
       ['Сверка FBS', model.rows, main],
-      ['Остатки FBO', model.rows.filter(row => row.fbo), main],
+      ['Остатки FBO', model.rows.filter(row => row.fbo), [
+        ['Баркод', row => row.barcode], ['Артикул', row => row.article], ['РФ', row => row.fbo.rf_qty],
+        ['К получателям', row => row.fbo.transit_customer], ['Возвраты', row => row.fbo.transit_return],
+        ['Условный итог FBO', row => row.fbo.tracked_qty], ['Качество склада', row => row.fbo.stock_quality], ['Контроль J', row => row.fbo.control_quality],
+        ['Качество транзита', row => row.fbo.transit_quality], ['Строка XLSX', row => row.fbo.row],
+      ]],
+      ['Scanner JSON / XLSX', zoneEvidence, [
+        ['Баркод', row => row.barcode], ['Зона', row => row.zone], ['JSON', row => row.json],
+        ['XLSX', row => row.excel], ['Конец JSON', row => row.jsonAt], ['Отсечка XLSX', row => row.excelAt],
+        ['Наблюдение', row => row.difference],
+      ]],
+      ['Неизвестные коды Scanner', [...model.unknownCodes], [['Исходный код', row => row[0]], ['Единиц', row => row[1]]]],
       ['Задания', model.matches, [['Строка XLSX', row => row.row], ['Сопоставление', row => row.status], ['Баркод', row => row.barcode]]],
-      ['Ячейки и пустоты', model.cells, [['QR', row => row.qr], ['Зона', row => row.zone], ['Состояние', row => row.state === 'EMPTY_NO_RECORDED_HISTORY' ? 'Без учтённых поступлений' : row.state], ['Остаток', row => row.remaining], ['Микс', row => row.mix ? 'Да' : '—']]],
+      ['Ячейки и пустоты', model.cells, [['QR', row => row.qr], ['Зона', row => row.zone], ['Состояние', row => row.state === 'EMPTY_NO_RECORDED_HISTORY' ? 'Без учтённых поступлений' : row.state], ['Остаток', row => row.remaining], ['Микс заявлен', row => row.mixDeclared ? 'Да' : '—'], ['Микс наблюдается', row => row.mixObserved ? 'Да' : '—'],
+        ['Пересчёт', row => row.recount === null ? '—' : row.recount ? 'Да' : 'Нет'],
+        ['Кандидат', row => row.candidate.barcode], ['Поступление', row => row.candidate.lastAddedAt], ['Основание', row => row.candidate.reason]]],
       ['Размерные сетки', model.grids, [['Артикул', row => row.article], ['Размер', row => row.size], ['Баркоды', row => row.barcodes.join(', ')], ['Рабочие XLSX', row => row.work], ['Резерв JSON', row => row.reserve],
         ['WB FBS', row => row.wb], ['РФ FBO', row => row.rf], ['К получателям', row => row.transitCustomer],
         ['Возвраты', row => row.transitReturn], ['Условный итог', row => row.tracked], ['New', row => row.order], ['Охват', row => row.quality]]],
-      ['Кандидаты пополнения', model.candidates, [['Цель QR', row => row.target], ['Источник QR', row => row.source], ['Баркод', row => row.barcode], ['Резерв', row => row.actual], ['Подсказка', row => row.reported], ['Расхождение', row => row.discrepancy ? 'Есть' : '—']]],
+      ['Кандидаты пополнения', model.candidates, [['Цель QR', row => row.target], ['Источник QR', row => row.source], ['Баркод', row => row.barcode], ['Резерв', row => row.actual], ['Подсказка', row => row.reported], ['Расхождение', row => row.discrepancy ? 'Есть' : '—'], ['Флаг вывода', row => row.withdrawal ?? 'UNKNOWN']]],
     ];
     if (diagnostic) tabs.push(['Вечерний расчёт', diagnostic.rows, [
       ['Баркод', row => row.barcode], ['Артикул', row => row.article], ['Рабочий остаток', row => row.work],
@@ -298,15 +385,40 @@ export function mountOperations(root, control = false) {
     for (const [label, rows, fields] of tabs) {
       links.append(action(label, () => {
         searchTable(output, rows, fields);
+        if (label === 'Остатки FBO' && model.fboSummary) {
+          const s = model.fboSummary;
+          output.prepend(el('p', `РФ по строкам с проверкой: ${s.rf_known}. J пуст: ${s.blank_control_rows}, неизвестный контроль: ${s.unknown_control_rows}. К получателям: ${s.transit_customer.observed}, пропусков: ${s.transit_customer.blanks}. Возвраты: ${s.transit_return.observed}, пропусков: ${s.transit_return.blanks}. Условный итог: ${s.conditional_tracked ?? 'неизвестен'}. SEMANTICS_PENDING.`));
+        }
         if (label === 'Кандидаты пополнения' && rows.length) output.prepend(el('p',
           `Единицы уникального резерва в кандидатах: ${model.uniqueCandidateReserve}. Нужны подтверждения ассортимента, спроса и вместимости.`));
       }));
     }
-    content.replaceChildren(links, output);
+    const cards = el('div', null, 'web-actions');
+    for (const [state, label] of [['ZERO', 'Нули'], ['CRITICAL', 'Критические'], ['POSITIVE', 'Выше порога'], ['UNKNOWN', 'Неизвестно']]) {
+      const filtered = model.rows.filter(row => row.condition === state);
+      cards.append(action(`${label}: ${filtered.length}`, () => searchTable(output, filtered, main)));
+    }
+    content.replaceChildren(cards, links, output);
     searchTable(output, diagnostic ? diagnostic.rows : model.rows, diagnostic ? tabs.at(-1)[2] : main);
   }
 
   command.append(action('Обновить список файлов', refresh));
+  const setKey = control ? 'evening-selection' : 'analytics-selection';
+  command.append(action('Сохранить набор источников', () => {
+    try {
+      writeLocal(setKey, Object.fromEntries([...sourceControls].map(([key, source]) => [key, source.select.value])));
+      summary.textContent = 'Выбор файлов сохранён. Подтверждения в набор не входят.';
+    } catch (error) { summary.textContent = error.message; }
+  }));
+  command.append(action('Восстановить набор', () => {
+    const saved = readLocal(setKey);
+    if (!saved) { summary.textContent = 'Сохранённого набора пока нет.'; return; }
+    for (const [key, source] of sourceControls) {
+      source.select.value = [...source.select.options].some(option => option.value === saved[key]) ? saved[key] : '';
+      source.select.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    summary.textContent = 'Выбор восстановлен. Проверьте доступность файлов и подтвердите условия заново.';
+  }));
   const calculate = action(control ? 'Проверить вечерний расчёт' : 'Построить диагностический обзор', async () => {
     if (busy) return;
     busy = true;
@@ -319,7 +431,7 @@ export function mountOperations(root, control = false) {
       const { inputData, manifest } = await load();
       const confirmation = {
         ...Object.fromEntries(checkboxes.map(([key, field]) => [key, field.checked])),
-        observed: Object.fromEntries([...sourceControls].map(([key, value]) => [key, value.observed?.value.trim()])),
+        observed: Object.fromEntries([...sourceControls].map(([key, value]) => [key, moscowIso(value.observed?.value)])),
         sourceScopes: Object.fromEntries([...sourceControls].map(([key, value]) => [key, value.account?.value.trim()])),
         scope: scope.value, sellerWarehouse: sellerWarehouse.value.trim(), actor: actor.value.trim(),
         reason: reason.value.trim(), maxSkewMinutes: Number(maxSkew.value), maxAgeMinutes: Number(maxAge.value), mode: mode.value,
@@ -328,9 +440,22 @@ export function mountOperations(root, control = false) {
         if (template.files[0].size > 16 * 1024 * 1024) throw new Error('Шаблон превышает 16 МиБ.');
         confirmation.templateHash = await inspectOutputTemplate(await template.files[0].arrayBuffer());
       }
+      if (control && confirmation.mode === 'replace' && replacement.files[0]) {
+        const file = replacement.files[0];
+        if (file.size > 2 * 1024 * 1024) throw new Error('Список replace превышает 2 МиБ.');
+        const bytes = await file.arrayBuffer();
+        const values = new TextDecoder('utf-8', { fatal: true }).decode(bytes).trim().split(/\r?\n/);
+        if (!values.every(value => /^\d{13}$/.test(value))) throw new Error('Ожидаются 13 цифр на каждой строке списка replace.');
+        confirmation.replaceBarcodes = values;
+        confirmation.replaceHash = await sha256(bytes);
+      }
       if (runRevision !== revision) return;
       const preferences = settingsForRun();
-      const model = makeReconciliation(inputData, { ...preferences, comparable: comparable.checked });
+      const savedWithdrawal = readLocal('withdrawal') ?? {};
+      const currentScope = scope.value.trim();
+      if (!currentScope) confirmation.sameAccount = false;
+      const model = makeReconciliation(inputData, { ...preferences, pool: confirmation,
+        withdrawal: savedWithdrawal.byScope?.[currentScope] ?? {} });
       if (!control) {
         summary.textContent = Object.keys(manifest).length
           ? 'Диагностика по выбранным наблюдениям. При неизвестном охвате рабочая сумма не выводится.'
@@ -343,14 +468,14 @@ export function mountOperations(root, control = false) {
         : 'НЕ ДЛЯ WB · ' + result.checks.join(', ');
       const manifestRecord = {
         id: crypto.randomUUID(), created_at: new Date().toISOString(), sources: manifest,
-        rules_version: 1, mode: result.ready ? 'READY' : 'DIAGNOSTIC', confirmation, calculation: result,
+        rules_version: rulesVersion, mode: result.ready ? 'READY' : 'DIAGNOSTIC', confirmation, calculation: result,
       };
       showAnalytics(model, result);
       tools.append(action('Скачать диагностику — НЕ ДЛЯ WB', () => download('diagnostic-not-for-wb.json', stringify(manifestRecord))));
       tools.append(action('Сохранить запуск', async event => {
         const button = event.currentTarget;
         button.disabled = true;
-        try { await localRuns.add(manifestRecord); await history(); }
+        try { await lifecycle.add(manifestRecord); await history(); }
         catch (error) { summary.textContent = error.message; button.disabled = false; }
       }));
       tools.append(action('Скачать обезличенную сводку', async () => {
@@ -360,10 +485,15 @@ export function mountOperations(root, control = false) {
         });
         download('anonymous-summary.json', stringify(bundle));
       }));
-      if (result.ready) tools.append(action('Подтвердить скачивание XLSX WB', () => {
+      if (result.ready) tools.append(action('Подтвердить скачивание XLSX WB', async () => {
         if (runRevision !== revision || !window.confirm('Скачать файл для ручной загрузки в подтверждённый кабинет?')) return;
-        try { download('wb-fbs-stock.xlsx', buildApprovedOutput(evening(inputData, confirmation)), XLSX); }
-        catch (error) { summary.textContent = error.message; }
+        try {
+          const hashes = new Map((await registry.list()).map(report => [report.report_id, report.sha256]));
+          if (runRevision !== revision || Object.values(manifest).some(source => hashes.get(source.report_id) !== source.sha256)) {
+            throw new Error('Состав исходников изменился. Повторите проверку.');
+          }
+          download('wb-fbs-stock.xlsx', buildApprovedOutput(evening(inputData, confirmation)), XLSX);
+        } catch (error) { summary.textContent = error.message; }
       }));
     } catch (error) { if (runRevision === revision) summary.textContent = error.message; }
     finally { busy = false; calculate.disabled = false; }
@@ -378,6 +508,11 @@ export function mountControl(root) {
   root.append(el('h1', 'Центр управления'), el('p', 'Утренний цикл 10:30 МСК · Вечерний цикл 18:30 МСК. Циклы запускаются оператором.'));
   const bridge = el('section', null, 'analytics-panel web-operation');
   bridge.append(el('h2', 'Scanner Bridge'), el('p', 'LIVE_PENDING · Установите расширение, выберите авторизованную вкладку и сохраните JSON. Затем импортируйте снимок в библиотеку.'));
+  const guide = el('a', 'Сборка, скачивание и проверка расширения', 'analytics-link');
+  guide.href = 'https://github.com/golunovoleg111-rgb/MyWorkspace/blob/workspace-web-stabilization/USER_GUIDE.txt';
+  guide.target = '_blank';
+  guide.rel = 'noopener noreferrer';
+  bridge.append(guide);
   const library = el('a', 'Открыть библиотеку', 'analytics-link');
   library.href = '#library';
   bridge.append(library);
@@ -402,12 +537,45 @@ export function mountWebSettings(root) {
     });
     storage.append(labeled(label, input));
   }
+  const flags = el('section', null, 'analytics-panel web-operation');
+  const flagScope = el('input');
+  flagScope.value = readLocal('withdrawal')?.selectedScope ?? '';
+  const flagBarcode = el('input');
+  flagBarcode.inputMode = 'numeric';
+  const flagState = el('select');
+  flagState.append(new Option('UNKNOWN', 'UNKNOWN'), new Option('Выводится', 'WITHDRAWAL'));
+  const flagReason = el('input');
+  const flagStatus = el('p');
+  flags.append(el('h2', 'Локальные флаги ассортимента'), labeled('Кабинет флагов', flagScope),
+    labeled('Баркод флага', flagBarcode), labeled('Статус вывода', flagState), labeled('Основание флага', flagReason),
+    action('Сохранить локальную отметку', () => {
+      const key = flagScope.value.trim();
+      const barcode = flagBarcode.value.trim();
+      const reason = flagReason.value.trim();
+      if (!key || !/^\d{13}$/.test(barcode) || !reason) {
+        flagStatus.textContent = 'Укажите кабинет, 13-значный баркод и основание.';
+        return;
+      }
+      try {
+        const previous = readLocal('withdrawal') ?? {};
+        const scoped = previous.byScope?.[key] ?? {};
+        writeLocal('withdrawal', {
+          selectedScope: key, byScope: { ...previous.byScope, [key]: {
+            ...scoped, [barcode]: { state: flagState.value, reason, at: new Date().toISOString(), version: (scoped[barcode]?.version ?? 0) + 1 },
+          } },
+        });
+        flagStatus.textContent = 'Ручная отметка сохранена для выбранного кабинета.';
+      } catch (error) { flagStatus.textContent = error.message; }
+    }), flagStatus);
+  root.append(flags);
   const google = el('section', null, 'analytics-panel web-operation');
   const reader = createGoogleReader();
   const client = el('input');
   const resource = el('select');
   resource.append(new Option('Диапазон Sheets', 'sheets'), new Option('Закрытый пакет Drive', 'drive'));
   const file = el('input');
+  const pickerKey = el('input');
+  const pickerProject = el('input');
   const range = el('input');
   const output = el('div', null, 'web-data');
   const states = el('p', 'NOT_CONFIGURED · Локальный режим.');
@@ -428,6 +596,20 @@ export function mountWebSettings(root) {
     connectedScope = type;
     states.textContent = 'Google подтвердил доступ OAuth. Проверьте права на выбранный ресурс.';
   })));
+  const pickerOptions = el('details');
+  pickerOptions.append(el('summary', 'Предоставить файл Drive приложению'),
+    el('p', 'Для Picker нужны номер проекта и API key с ограничением по origin. Введите их только в этой вкладке.'),
+    labeled('Номер проекта Google', pickerProject), labeled('Ограниченный API key Picker', pickerKey),
+    action('Выбрать закрытый JSON в Google Picker', () => perform(async () => {
+      if (connectedScope !== 'drive') throw new Error('Войдите в Google с ресурсом «Закрытый пакет Drive».');
+      const picker = await loadGooglePicker();
+      const selected = await reader.pickPrivateFile(picker, pickerKey.value.trim(), pickerProject.value.trim(), location.origin);
+      if (selected) {
+        file.value = selected;
+        states.textContent = 'Файл выбран. Нажмите «Прочитать», чтобы проверить ACL и пакет.';
+      }
+    })));
+  google.append(pickerOptions);
   google.append(action('Прочитать', () => perform(async () => {
     if (connectedScope !== resource.value) throw new Error('Выберите права для этого ресурса.');
     if (connectedScope === 'sheets') {
@@ -444,6 +626,9 @@ export function mountWebSettings(root) {
   })));
   google.append(action('Выйти', () => {
     reader.disconnect(oauth);
+    connectedScope = undefined;
+    pickerKey.value = '';
+    file.value = '';
     states.textContent = 'Локальный режим.';
     output.replaceChildren();
   }), output);

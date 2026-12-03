@@ -23,6 +23,34 @@ const trimmed = cell => text(cell)?.trim() ?? null;
 const size = cell => cell?.type === 'n' && !cell.formula ? integerLexeme(cell.value?.trim() ?? '') : trimmed(cell);
 const barcode = cell => identifier(cell)?.match(/^\d{13}$/)?.[0] ?? null;
 const exact = values => values.reduce((total, value) => total + BigInt(value), 0n);
+// A formatted or malformed cell is not evidence that a quantity was omitted.
+function blank(cell) {
+  return !cell || (!cell.formula && (
+    cell.type === 'n' ? cell.value === null || cell.value === ''
+      : ['str', 's', 'inlineStr'].includes(cell.type) && cell.value === null
+  ));
+}
+
+export function summarizeFbo(rows) {
+  const validated = rows.filter(row => row.control_quality !== 'CONTROL_UNKNOWN');
+  const transit = key => ({
+    observed: exact(rows.map(row => row[key] ?? 0)).toString(),
+    blanks: rows.filter(row => row[key] === null).length,
+  });
+  return {
+    transit_customer: transit('transit_customer'),
+    transit_return: transit('transit_return'),
+    rf_known: exact(validated.map(row => row.rf_qty)).toString(),
+    excluded_known: exact(validated.map(row => row.excluded_qty)).toString(),
+    controlled_rows: validated.length,
+    unknown_control_rows: rows.length - validated.length,
+    blank_control_rows: rows.filter(row => row.control_qty === null).length,
+    conditional_tracked: validated.length === rows.length
+      ? exact(validated.map(row => row.tracked_qty)).toString() : null,
+    semantics: 'SEMANTICS_PENDING',
+  };
+}
+
 function numeric(cell) {
   if (!present(cell) || cell.formula || cell.type !== 'n') return null;
   const value = integerLexeme(cell.value.trim(), 16);
@@ -108,11 +136,11 @@ export function inspectWbWorkbook(bytes, type, entry = {}) {
   })) add('error', 'UNSUPPORTED_MERGE', 'Неподдерживаемое объединение ячеек.');
   if (diagnostics.size) return result();
 
-  sheet = orders ? 'Сборочные задания' : candidate.name;
+  sheet = candidate.name;
   const seen = new Map();
   const relevant = orders ? [0, 3, 6, 8, 11, 12, 13, 16, 20] : headers.map((_, i) => i);
   for (const [row, cells] of candidate.rows) {
-    if (row === 1 || ![...cells.values()].some(present)) continue;
+    if (row === 1 || ![...cells.values()].some(cell => !blank(cell))) continue;
     stats.rows++;
     const c = index => cells.get(columns[index]);
     const address = index => columns[index] + row;
@@ -132,15 +160,16 @@ export function inspectWbWorkbook(bytes, type, entry = {}) {
       key = identifier(c(0));
       const created = civil(trimmed(c(3)));
       const scannedRaw = trimmed(c(20));
-      const scanned = scannedRaw && scannedRaw !== '-' ? civil(scannedRaw) : null;
+      const notScanned = blank(c(20)) || scannedRaw === '-';
+      const scanned = notScanned ? null : civil(scannedRaw);
       const direct = barcode(c(8));
       const nm = identifier(c(11));
       const article = trimmed(c(12));
       const sizeRaw = trimmed(c(6));
       const warehouse = trimmed(c(13));
       const state = trimmed(c(16));
-      if (!key || !created || (scannedRaw && scannedRaw !== '-' && !scanned) || (scanned && scanned < created)
-        || (present(c(8)) && !direct) || !nm || !article || !sizeRaw || !warehouse || !state) {
+      if (!key || !created || (!notScanned && !scanned) || (scanned && scanned < created)
+        || (!blank(c(8)) && !direct) || !nm || !article || !sizeRaw || !warehouse || !state) {
         add('incomplete', 'INVALID_ORDER_ROW', 'Неизвестные обязательные значения или некорректная дата задания.', String(row));
         continue;
       }
@@ -152,24 +181,34 @@ export function inspectWbWorkbook(bytes, type, entry = {}) {
       const nm = identifier(c(3));
       const sizeRaw = size(c(6));
       const quantities = Array.from({ length: 15 }, (_, i) => numeric(c(i + 7)));
-      if (!key || !article || !nm || !sizeRaw || quantities[2] === null
-        || quantities.some((value, i) => value === null && present(c(i + 7)))) {
+      if (!key || !article || !nm || !sizeRaw
+        || quantities.some((value, i) => value === null && !blank(c(i + 7)))) {
         add('incomplete', 'INVALID_FBO_ROW', 'Некорректный ключ или количество FBO.', String(row));
         continue;
       }
       const [toCustomer, toWarehouse, control, ...regions] = quantities;
-      if (exact(regions.map(value => value ?? 0)) !== BigInt(control)) {
+      if (control !== null && exact(regions.map(value => value ?? 0)) !== BigInt(control)) {
         add('error', 'FBO_CONTROL_MISMATCH', 'Сумма складов не совпала с контрольной колонкой.', address(9));
         continue;
       }
-      const rf = exact(regions.slice(0, 8).map(value => value ?? 0));
-      if (regions.some(value => value === null)) add('warning', 'INFERRED_SPARSE_ZERO', 'Пропуски складов условно нулевые после проверки J.', String(row));
-      if (toCustomer === null || toWarehouse === null) add('warning', 'SEMANTICS_PENDING', 'Дата и семантика пустого транзита требуют подтверждения.', String(row));
+      const allRegionsBlank = regions.every(value => value === null);
+      const controlQuality = control !== null ? 'CONTROL_MATCHED'
+        : allRegionsBlank ? 'CONTROL_BLANK_ALL_REGIONS' : 'CONTROL_UNKNOWN';
+      const knownControl = controlQuality !== 'CONTROL_UNKNOWN';
+      const sparse = regions.some(value => value === null);
+      const rf = knownControl ? exact(regions.slice(0, 8).map(value => value ?? 0)) : null;
+      if (!knownControl) add('warning', 'CONTROL_UNKNOWN', 'J пуст при заполненных регионах. Складская метрика требует проверки.', address(9));
+      else if (sparse) add('warning', 'INFERRED_SPARSE_ZERO',
+        allRegionsBlank && control === null ? 'J и все регионы пусты. Ноль условный.'
+          : 'Пустые регионы учтены как условные нули после проверки J.', String(row));
+      if (toCustomer === null || toWarehouse === null) add('warning', 'SEMANTICS_PENDING', 'Семантика пустого транзита требует подтверждения.', String(row));
       item = { barcode: key, seller_article: article, nm_id: nm, size_raw: sizeRaw,
-        rf_qty: rf.toString(), transit_customer: toCustomer, transit_return: toWarehouse,
-        tracked_qty: (rf + BigInt(toCustomer ?? 0) + BigInt(toWarehouse ?? 0)).toString(),
-        excluded_qty: exact(regions.slice(8).map(value => value ?? 0)).toString(), control_qty: control,
-        regions, conditional: regions.some(value => value === null) || toCustomer === null || toWarehouse === null };
+        rf_qty: rf?.toString() ?? null, transit_customer: toCustomer, transit_return: toWarehouse,
+        tracked_qty: rf === null ? null : (rf + BigInt(toCustomer ?? 0) + BigInt(toWarehouse ?? 0)).toString(),
+        excluded_qty: knownControl ? exact(regions.slice(8).map(value => value ?? 0)).toString() : null, control_qty: control,
+        control_quality: controlQuality, stock_quality: !knownControl ? 'CONTROL_UNKNOWN' : sparse ? 'INFERRED_SPARSE_ZERO' : 'OBSERVED',
+        transit_quality: toCustomer === null || toWarehouse === null ? 'SEMANTICS_PENDING' : 'OBSERVED',
+        regions, conditional: !knownControl || sparse || toCustomer === null || toWarehouse === null };
     }
     const signature = JSON.stringify(item);
     const prior = seen.get(key);
@@ -184,7 +223,9 @@ export function inspectWbWorkbook(bytes, type, entry = {}) {
   stats.accepted_rows = observations.length;
   if (!orders && !stats.rows) add('incomplete', 'EMPTY_FBO', 'Пустой лист не подтверждает нулевые остатки.');
   if (orders && !stats.rows) add('warning', 'EMPTY_ORDERS_UNCONFIRMED', 'Пустой лист требует подтверждения полного охвата.');
-  return result();
+  const outcome = result();
+  if (!orders && outcome.snapshot) outcome.snapshot.summary = summarizeFbo(observations);
+  return outcome;
 }
 
 export function matchOrder(order, catalog) {

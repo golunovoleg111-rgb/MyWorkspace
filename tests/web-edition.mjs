@@ -146,7 +146,7 @@ function models(base = 1, orderRows = [orderRow()]) {
 function attestation() {
   const sources = ['office', 'warehouse2', 'orders', 'catalog', 'wb'];
   return {
-    morning: true, sorting: true, coverage: true, noPending: true, cutoffStable: true, catalog: true, zeros: true,
+    morning: true, sorting: true, coverage: true, disjoint: true, sameAccount: true, missingMeansZero: true, noPending: true, cutoffStable: true, catalog: true, zeros: true,
     scope: 'УЧЕБНЫЙ', sellerWarehouse: TEST_WAREHOUSE, actor: 'Оператор', reason: 'Учебная проверка',
     mode: 'patch', approvedTemplate: true, templateHash: 'a'.repeat(64),
     maxAgeMinutes: 45, maxSkewMinutes: 20,
@@ -186,7 +186,7 @@ test('JSON reserve evidence is unique by location and remains independent from E
   reserve.items[0].barcode = TEST_BARCODE;
   source.replenishment[0].data.barcode = TEST_BARCODE;
   source.replenishment[1].data = structuredClone(source.replenishment[0].data);
-  const model = makeReconciliation({ ...models(), scanner: source }, { comparable: true });
+  const model = makeReconciliation({ ...models(), scanner: source }, { pool: attestation() });
   assert.equal(model.uniqueCandidateReserve, 1n);
   assert.equal(model.candidates.length, 2);
   assert.equal(model.rows[0].work, 1n);

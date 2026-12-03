@@ -64,6 +64,28 @@ export function createGoogleReader({ fetcher = globalThis.fetch, now = Date.now 
       return read('https://sheets.googleapis.com/v4/spreadsheets/' + id(fileId)
         + '/values/' + encodeURIComponent(range), SHEETS);
     },
+    pickPrivateFile(picker, apiKey, projectNumber, origin) {
+      if (!token || expires <= now()) return Promise.reject(new Error('GOOGLE_SIGN_IN_REQUIRED'));
+      if (!scopes.has(DRIVE)) return Promise.reject(new Error('GOOGLE_SCOPE_REQUIRED'));
+      if (!picker?.PickerBuilder || !/^[\w-]{15,120}$/.test(apiKey) || !/^\d+$/.test(projectNumber)
+        || origin !== globalThis.location?.origin) return Promise.reject(new Error('GOOGLE_PICKER_NOT_CONFIGURED'));
+      const active = session;
+      return new Promise((resolve, reject) => {
+        const view = new picker.DocsView(picker.ViewId.DOCS).setMimeTypes('application/json');
+        new picker.PickerBuilder().setAppId(projectNumber).setDeveloperKey(apiKey)
+          .setOrigin(origin).setOAuthToken(token).addView(view)
+          .setCallback(data => {
+            if (session !== active) { reject(new Error('GOOGLE_SESSION_CHANGED')); return; }
+            if (data.action === picker.Action.CANCEL) { resolve(null); return; }
+            if (data.action !== picker.Action.PICKED) return;
+            try {
+              if (data.docs?.length !== 1) throw new Error('GOOGLE_PICKER_INVALID_FILE');
+              id(data.docs[0].id);
+              resolve(data.docs[0].id);
+            } catch (error) { reject(error); }
+          }).build().setVisible(true);
+      });
+    },
     async readPrivateBundle(fileId) {
       const origin = 'https://www.googleapis.com/drive/v3/files/' + id(fileId);
       const active = session;
@@ -86,6 +108,24 @@ export function loadGoogleIdentity() {
     script.onload = () => globalThis.google?.accounts?.oauth2
       ? resolve(globalThis.google.accounts.oauth2) : reject(new Error('GOOGLE_CLIENT_UNAVAILABLE'));
     script.onerror = () => { script.remove(); reject(new Error('GOOGLE_NETWORK_FAILED')); };
+    document.head.append(script);
+  });
+}
+
+export function loadGooglePicker() {
+  if (globalThis.google?.picker) return Promise.resolve(globalThis.google.picker);
+  return new Promise((resolve, reject) => {
+    const load = () => globalThis.gapi.load('picker', {
+      callback: () => globalThis.google?.picker ? resolve(globalThis.google.picker) : reject(new Error('GOOGLE_PICKER_UNAVAILABLE')),
+      onerror: () => reject(new Error('GOOGLE_PICKER_UNAVAILABLE')),
+      ontimeout: () => reject(new Error('GOOGLE_PICKER_TIMEOUT')), timeout: 10000,
+    });
+    if (globalThis.gapi?.load) { load(); return; }
+    const script = document.createElement('script');
+    script.src = 'https://apis.google.com/js/api.js';
+    script.async = true;
+    script.onload = load;
+    script.onerror = () => { script.remove(); reject(new Error('GOOGLE_PICKER_NETWORK_FAILED')); };
     document.head.append(script);
   });
 }

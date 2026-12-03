@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const url = process.env.MW_PREVIEW_URL ?? 'http://127.0.0.1:4173/MyWorkspace/';
 const screenshots = process.env.MW_SCREENSHOTS;
+const screenshotPrefix = process.env.MW_SCREENSHOT_PREFIX ?? 'MW-DEV-006';
 const browser = await chromium.launch({ executablePath: process.env.MW_CHROMIUM });
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const BOOKS = inputBooks();
@@ -16,6 +17,12 @@ const BOOKS = inputBooks();
 try {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   const errors = [];
+  const externalRequests = [];
+  await page.route('**/*', route => {
+    if (new URL(route.request().url()).origin === new URL(url).origin) return route.continue();
+    externalRequests.push(route.request().url());
+    return route.abort();
+  });
   page.on('pageerror', error => errors.push(error.message));
   if (screenshots) await mkdir(screenshots, { recursive: true });
   await page.goto(url + '#library');
@@ -61,12 +68,13 @@ try {
   assert.match(await page.locator('.web-data').innerText(), /UNIQUE/);
   assert.ok(!(await page.locator('body').innerText()).includes(PRIVATE_CANARY));
   await page.getByRole('button', { name: 'Остатки FBO' }).click();
+  assert.match(await page.locator('.web-data').innerText(), /SEMANTICS_PENDING/);
   assert.match(await page.locator('.web-data').innerText(), /Условный итог FBO/);
-  if (screenshots) await page.screenshot({ path: join(screenshots, 'MW-DEV-006_ANALYTICS.png'), fullPage: true });
+  if (screenshots) await page.screenshot({ path: join(screenshots, `${screenshotPrefix}_ANALYTICS.png`), fullPage: true });
 
   await nav.getByRole('link', { name: 'Центр управления' }).click();
   const host = page.locator('#control');
-  const utc = new Date(Date.now() - 3 * 60_000).toISOString();
+  const utc = new Date(Date.now() + 180 * 60_000 - 3 * 60_000).toISOString().slice(0, 16);
   for (const [name, [, label]] of Object.entries(names)) {
     const field = await select(label, `${name}.xlsx`, '#control');
     if (name === 'fbo') continue;
@@ -74,7 +82,7 @@ try {
     assert.ok(await field.inputValue(), name);
   }
   for (const field of await host.getByLabel('Подтверждённый кабинет источника').all()) await field.fill('Учебный кабинет');
-  for (const field of await host.getByLabel('Фактическая дата источника').all()) await field.fill(utc);
+  for (const field of await host.getByLabel('Фактическая дата источника (МСК)').all()) await field.fill(utc);
   const recalc = host.getByRole('button', { name: 'Проверить вечерний расчёт' });
   await recalc.click();
   await host.getByText('НЕ ДЛЯ WB ·', { exact: false }).waitFor();
@@ -107,7 +115,25 @@ try {
     await page.setViewportSize({ width, height: 900 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
   }
-  if (screenshots) await page.screenshot({ path: join(screenshots, 'MW-DEV-006_MOBILE.png'), fullPage: true });
+  if (screenshots) await page.screenshot({ path: join(screenshots, `${screenshotPrefix}_MOBILE.png`), fullPage: true });
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await nav.getByRole('link', { name: 'Библиотека' }).click();
+  await page.getByRole('button', { name: 'office.xlsx', exact: true }).click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Удалить локальный отчёт' }).click();
+  await page.getByText('Отчёт используется в истории расчётов.', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'fbo.xlsx', exact: true }).click();
+  // Save-run records every selected source including FBO; this deletion is also blocked.
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Удалить локальный отчёт' }).click();
+  await page.getByText('Отчёт используется в истории расчётов.', { exact: false }).waitFor();
+  const anonReady = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Скачать обезличенный реестр' }).click();
+  const anon = JSON.parse(await readFile(await (await anonReady).path(), 'utf8'));
+  assert.ok(anon.rows.length >= 7);
+  assert.deepEqual(Object.keys(anon.rows[0]), ['type', 'zone', 'status', 'errors', 'warnings', 'incomplete']);
+  assert.ok(!JSON.stringify(anon).includes('office.xlsx'));
+  assert.deepEqual(externalRequests, []);
   assert.deepEqual(errors, []);
   console.log('Web Edition browser: all seven sources, diagnostic gate, approved synthetic explicit zero, history reload and three viewport widths passed.');
 } finally {

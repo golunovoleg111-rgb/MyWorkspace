@@ -71,6 +71,20 @@ export function createIndexedDbStorage(indexedDB = globalThis.indexedDB) {
         request.onsuccess = () => done(request.result);
       });
     },
+    remove(reportId) {
+      return transact([REPORTS, ORIGINALS], 'readwrite', (tx, done, abort) => {
+        const reports = tx.objectStore(REPORTS);
+        const found = reports.get(reportId);
+        found.onsuccess = () => {
+          if (!found.result) { done(false); return; }
+          try {
+            tx.objectStore(ORIGINALS).delete(found.result.original_ref);
+            reports.delete(reportId);
+            done(true);
+          } catch (error) { abort(error); }
+        };
+      });
+    },
     save(report, original) {
       return transact([REPORTS, ORIGINALS], 'readwrite', (tx, done, abort) => {
         const reports = tx.objectStore(REPORTS);

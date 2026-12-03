@@ -1,3 +1,5 @@
+export const RATE_LIMIT_PAUSE_MS = 5 * 60 * 1000;
+
 const WORKING = new Set(['office', 'warehouse2']);
 const BOX_KEYS = ['id', 'qr_code', 'label', 'zone', 'status', 'is_mix', 'total_added', 'remaining', 'product'];
 const needed = box => box.total_added > 0 || box.remaining > 0;
@@ -15,6 +17,14 @@ export class BridgeError extends Error {
     this.transient = transient;
     this.retryAfter = retryAfter;
   }
+}
+
+export function scannerOrigin(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new BridgeError('INVALID_ORIGIN'); }
+  if (url.protocol !== 'https:' || url.origin !== value || url.port || !/^[a-z0-9.-]+$/.test(url.hostname)
+    || url.hostname.startsWith('.') || url.hostname.endsWith('.')) throw new BridgeError('INVALID_ORIGIN');
+  return url.origin;
 }
 
 export function createJob(scope, id, now) {
@@ -42,6 +52,40 @@ function checkBoxes(data, scope) {
   }).sort((a, b) => a.qr_code.localeCompare(b.qr_code));
 }
 
+export async function inspectScanner(transport, scope) {
+  const response = await transport('boxes');
+  const envelope = Array.isArray(response) ? 'array' : Array.isArray(response?.boxes) ? 'boxes' : null;
+  if (!envelope) throw new BridgeError('BOXES_ENVELOPE_UNVERIFIED');
+  const boxes = checkBoxes(envelope === 'array' ? response : response.boxes, scope);
+  return { envelope, boxes, zones: [...new Set(boxes.map(box => box.zone))].sort() };
+}
+
+export async function inspectPoint(transport, summary, scope, qr, withHint, timestamp) {
+  const box = summary.boxes.find(entry => entry.qr_code === qr);
+  if (!box || !qr.startsWith(scope) || !needed(box)) throw new BridgeError('POINT_NOT_IN_SCOPE');
+  const detail = checkDetail(await transport('detail', qr), box, scope);
+  const details = [{ ...detail, exported_at: timestamp() }];
+  const replenishment = [];
+  if (withHint && hintNeeded(box)) {
+    const data = await transport('hint', qr);
+    checkHint(data, scope, new Map(summary.boxes.map(entry => [entry.qr_code, entry])));
+    replenishment.push({ qr_code: qr, label: box.label, data, exported_at: timestamp() });
+  }
+  return { details, replenishment };
+}
+
+export function limitedSnapshot(summary, evidence = {}, now, coverage = 'SUMMARY') {
+  return {
+    version: '1.2', mode: 'RESUME', status: 'partial',
+    coverage,
+    started_at: summary.startedAt ?? now,
+    finished_at: now,
+    selected_count: summary.boxes.filter(needed).length, boxes: summary.boxes,
+    details: evidence.details ?? [], replenishment: evidence.replenishment ?? [],
+    errors: [], previous_errors: [], resume_runs: [],
+  };
+}
+
 function checkDetail(detail, box, scope) {
   if (!detail || detail.qr_code !== box.qr_code || !Array.isArray(detail.items)
     || detail.location?.id !== box.id || detail.location?.zone !== box.zone
@@ -67,7 +111,7 @@ function checkHint(data, scope, boxes) {
   return data;
 }
 
-export async function collectBatch(job, transport, { save, sleep, now = Date.now, stopped = () => false, limit = 300, validate = () => true }) {
+export async function collectBatch(job, transport, { save, sleep, now = Date.now, stopped = () => false, limit = 300, validate = () => false }) {
   if (job.invalidated || job.phase === 'done') return job;
   const snapshot = job.snapshot;
   const batchStart = job.requests;
@@ -107,7 +151,7 @@ export async function collectBatch(job, transport, { save, sleep, now = Date.now
       job.phase = 'details';
       await checkpoint();
     }
-    if (job.checkScopeOnResume) {
+    if (job.checkScopeOnResume && !(job.phase === 'recheck' && job.cursor === snapshot.selected_count)) {
       const current = checkBoxes(await read('boxes'), job.scope);
       if (!same(current, snapshot.boxes)) throw new BridgeError('BOXES_CHANGED');
       job.checkScopeOnResume = false;
@@ -152,21 +196,29 @@ export async function collectBatch(job, transport, { save, sleep, now = Date.now
     } else {
       const current = checkBoxes(await read('boxes'), job.scope);
       if (!same(current, snapshot.boxes)) throw new BridgeError('BOXES_CHANGED');
+      const finishedAt = iso();
+      const completed = { ...snapshot, status: 'completed', finished_at: finishedAt };
+      let valid;
+      try { valid = await validate(completed); } catch { valid = false; }
+      if (valid !== true) throw new BridgeError('VALIDATION_FAILED');
       snapshot.status = 'completed';
-      snapshot.finished_at = iso();
-      if (!validate(snapshot)) throw new BridgeError('VALIDATION_FAILED');
+      snapshot.finished_at = finishedAt;
+      job.checkScopeOnResume = false;
       job.phase = 'done';
     }
   } catch (error) {
     const code = error instanceof BridgeError ? error.code : 'COLLECTION_ERROR';
     if (!['BATCH_LIMIT', 'STOPPED'].includes(code)) {
       snapshot.errors.push({ code, ...(pending ? { qr_code: pending } : {}) });
-      if (Number.isFinite(error.retryAfter)) job.retry_not_before = now() + error.retryAfter;
+      if (code === 'HTTP_429') {
+        job.retry_not_before = now() + (Number.isFinite(error.retryAfter) && error.retryAfter > 0
+          ? error.retryAfter : RATE_LIMIT_PAUSE_MS);
+      }
     }
     job.invalidated = ['ACCOUNT_MISMATCH', 'DETAIL_CHANGED', 'HINT_CHANGED', 'BOXES_CHANGED', 'DETAIL_CHANGED_OR_INVALID'].includes(code);
   }
 
-  if (snapshot.status !== 'completed') snapshot.status = 'partial';
+  if (job.phase !== 'done') snapshot.status = 'partial';
   snapshot.finished_at = iso();
   snapshot.resume_runs.push({
     finished_at: snapshot.finished_at, requests: job.requests - batchStart,

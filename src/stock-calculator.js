@@ -34,11 +34,11 @@ function results() {
 function paint() {
   const root=$('#stockCalculatorWorkspace');
   if (!root) return;
-  root.innerHTML='<div class="stockcalc-page"><div class="page-heading compact-heading"><div><p class="eyebrow">СКЛАД И ЗАКАЗЫ</p><h1>Калькулятор остатков</h1><p>Вычитаем активные заказы New из текущего остатка и получаем готовый Excel по баркодам.</p></div></div>'+
+  root.innerHTML='<div class="stockcalc-page"><div class="page-heading"><div><h1>Калькулятор остатков</h1><p>Вычитаем активные заказы New из текущего остатка и получаем готовый Excel по баркодам.</p></div></div>'+
     '<article class="stockcalc-panel"><h2>1. Загрузите файлы</h2><div class="stockcalc-grid">'+
       upload('stock','Остатки склада или офиса','Столбцы: Баркод, Количество')+
       upload('orders','Активные заказы New','Артикул продавца + Размер, либо Баркод')+'</div>'+
-    '<details class="stockcalc-details" '+(state.catalog?'open':'')+'><summary>Дополнительно: справочник баркодов</summary><p>Если в заказах нет баркодов, загрузите справочник с тремя колонками: Артикул продавца, Размер, Баркод. В карточках товаров MyWorkSpace сейчас нет размерных баркодов, поэтому для таких заказов справочник необходим.</p>'+
+    '<details class="stockcalc-details" '+(state.catalog?'open':'')+'><summary>Дополнительно: справочник баркодов</summary><p>Если в заказах нет баркодов, загрузите справочник с тремя колонками: Артикул продавца, Размер, Баркод.</p>'+
       upload('catalog','Справочник номенклатуры','Необязательно, если в заказах уже есть баркоды')+
       (state.catalog?'<button class="stockcalc-link" type="button" id="stockcalc-remove-catalog">Убрать справочник</button>':'')+'</details>'+
     '<div class="stockcalc-actions"><button class="primary-action" type="button" id="stockcalc-run" '+(state.stock&&state.orders&&!state.busy?'':'disabled')+'>'+(state.busy?'Читаем Excel…':'Рассчитать остатки')+'</button><small>Все файлы обрабатываются на этом устройстве.</small></div>'+

@@ -3,6 +3,8 @@ import { createIndexedDbStorage } from './indexeddb-storage.js';
 import { createReportRegistry } from './report-registry.js';
 import { PRODUCT_CATALOG } from '../product-catalog/catalog.js';
 import { mountCatalogPreview } from '../product-catalog/catalog-view.js';
+import { FBS_ZONE_STOCK, WB_FBS_STOCK, ZONE_NAMES, isStockReport, isWorkingZone } from '../fbs-stock/stock-report.js';
+import { mountStockPreview } from '../fbs-stock/stock-view.js';
 
 const STATUS = {
   ACCEPTED: 'Структурные проверки пройдены',
@@ -26,6 +28,15 @@ const CATALOG_METRICS = {
   duplicate_rows: 'Дубли связей',
   conflicts: 'Конфликтные строки',
   incomplete_rows: 'Неполные строки',
+};
+const STOCK_METRICS = {
+  rows: 'Строки',
+  unique_barcodes: 'Валидные баркоды',
+  positive_rows: 'Положительные строки',
+  zero_rows: 'Строки с явным нулём',
+  duplicate_rows: 'Повторные баркоды',
+  unknown_qty_rows: 'Неизвестные количества',
+  unidentified_qty: 'Неидентифицированные единицы',
 };
 const ISSUE_LABEL = { error: 'Ошибка', incomplete: 'Неполнота', warning: 'Предупреждение' };
 const number = new Intl.NumberFormat('ru-RU');
@@ -73,13 +84,23 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
   root.insertAdjacentHTML('beforeend', `
     <div class="library-workspace">
       <header class="page-heading library-heading">
-        <div><h1>Библиотека</h1><p>Импорт и проверка отчётов FBS Scanner и каталогов номенклатуры.</p></div>
+        <div><h1>Библиотека</h1><p>Импорт и проверка складских отчётов и каталогов номенклатуры.</p></div>
         <div class="library-import">
           <label for="library-source-type">Тип импорта</label>
           <select id="library-source-type" data-library-source-type>
             <option value="FBS_INVENTORY">FBS Scanner (.json)</option>
             <option value="PRODUCT_CATALOG">Номенклатура (.xlsx)</option>
+            <option value="FBS_ZONE_STOCK">Остаток зоны Scanner (.xlsx)</option>
+            <option value="WB_FBS_STOCK">Заявленный остаток WB FBS (.xlsx)</option>
           </select>
+          <div class="library-zone" data-library-zone-control hidden>
+            <label for="library-stock-zone">Рабочая зона</label>
+            <select id="library-stock-zone" data-library-zone required>
+              <option value="">Выберите зону</option>
+              <option value="office">Офис</option>
+              <option value="warehouse2">Склад №2</option>
+            </select>
+          </div>
           <button type="button" class="primary-action" data-library-import disabled>Импортировать файл</button>
           <input type="file" accept=".json,application/json" hidden aria-label="Исходный файл отчёта" data-library-file>
         </div>
@@ -112,6 +133,8 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
   const picker = find('file');
   const importButton = find('import');
   const sourceType = find('source-type');
+  const zone = find('zone');
+  const zoneControl = find('zone-control');
   const list = find('list');
   const count = find('count');
   const search = find('search');
@@ -166,7 +189,7 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
       name.append(open, node('small', report.source_type, 'library-source'));
       row.insertCell().append(statusBadge(report.validation_status));
       row.insertCell().append(date(report.imported_at));
-      row.insertCell().append(report.source_type === PRODUCT_CATALOG
+      row.insertCell().append((report.source_type === PRODUCT_CATALOG || isStockReport(report.source_type))
         ? node('span', 'Дата исходных данных неизвестна')
         : date(report.started_at, true));
     }
@@ -214,25 +237,38 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     heading.append(info, original);
 
     const isCatalog = report.source_type === PRODUCT_CATALOG;
+    const isStock = isStockReport(report.source_type);
+    const isZoneStock = report.source_type === FBS_ZONE_STOCK;
     const facts = node('dl', null, 'library-facts');
     facts.append(
       pair('Источник', report.source_type),
       pair('Версия формата', report.format_version ?? '—'),
       pair('Размер', `${number.format(report.size_bytes)} байт`),
       pair('Дата импорта', date(report.imported_at)),
-      ...(isCatalog ? [pair('Исходные данные', 'Дата исходных данных неизвестна')] : [
+      ...(isCatalog || isStock ? [pair('Исходные данные', 'Дата исходных данных неизвестна')] : [
         pair('Начало выгрузки', date(report.started_at, true)),
         pair('Завершение выгрузки', date(report.finished_at, true)),
       ]),
+      ...(isZoneStock ? [
+        pair('Рабочая зона', ZONE_NAMES[report.zone] ?? '—'),
+        pair('Основание назначения', report.zone_assignment === 'user_confirmed' ? 'Подтверждена пользователем' : '—'),
+      ] : []),
+      ...(isStock ? [pair('Охват', isZoneStock ? 'Полнота данных по зоне неизвестна' : 'Склад продавца и кабинет не подтверждены')] : []),
       pair('ID отчёта', report.report_id, 'library-identity'),
       pair('SHA-256', report.sha256, 'library-identity'),
     );
 
     const { validation } = report;
     const metrics = node('dl', null, 'library-metrics');
-    for (const [field, label] of Object.entries(isCatalog ? CATALOG_METRICS : METRICS)) {
+    if (isStock && report.validation_status === 'ACCEPTED') {
+      const total = validation.stats.total_qty;
+      metrics.append(pair(isZoneStock ? 'Учётный остаток зоны' : 'Заявленный остаток WB FBS',
+        number.format(typeof total === 'string' ? BigInt(total) : total)));
+    }
+    const metricLabels = isStock ? STOCK_METRICS : isCatalog ? CATALOG_METRICS : METRICS;
+    for (const [field, label] of Object.entries(metricLabels)) {
       const value = validation.stats[field];
-      metrics.append(pair(label, value == null ? '—' : number.format(value)));
+      metrics.append(pair(label, value == null ? '—' : number.format(typeof value === 'string' ? BigInt(value) : value)));
     }
 
     const results = node('section', null, 'library-results');
@@ -256,27 +292,41 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
       }
       results.append(diagnostics);
     }
-    results.append(node('p', isCatalog
+    if (isStock) {
+      results.append(node('p', isZoneStock
+        ? 'ACCEPTED подтверждает структуру отчёта. Полнота, актуальность и доступность продажи неизвестны.'
+        : 'ACCEPTED подтверждает структуру отчёта. Остатки заявлены на WB. Физический запас и активность листинга требуют отдельного подтверждения.', 'library-note'));
+    } else results.append(node('p', isCatalog
       ? 'ACCEPTED подтверждает структуру каталога. Полнота и свежесть ассортимента, активность карточек и доступность продажи требуют отдельного подтверждения.'
       : 'ACCEPTED подтверждает прохождение структурных проверок. Актуальность остатков, физическая ревизия и возможность обновления Wildberries требуют отдельного подтверждения.', 'library-note'));
     card.replaceChildren(heading, downloadError, facts, metrics, results);
     card.hidden = false;
-    if (isCatalog && report.validation_status === 'ACCEPTED') {
+    if ((isCatalog || isStock) && report.validation_status === 'ACCEPTED') {
       const preview = node('section', null, 'library-catalog-preview');
       card.append(preview);
-      mountCatalogPreview(preview, report, registry);
+      if (isCatalog) mountCatalogPreview(preview, report, registry);
+      else mountStockPreview(preview, report, registry);
     }
   }
 
   function updateFileType() {
-    picker.accept = sourceType.value === PRODUCT_CATALOG
+    zoneControl.hidden = sourceType.value !== FBS_ZONE_STOCK;
+    if (zoneControl.hidden) zone.value = '';
+    picker.accept = sourceType.value !== 'FBS_INVENTORY'
       ? '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       : '.json,application/json';
   }
 
   sourceType.addEventListener('change', updateFileType);
   updateFileType();
-  importButton.addEventListener('click', () => picker.click());
+  importButton.addEventListener('click', () => {
+    if (sourceType.value === FBS_ZONE_STOCK && !isWorkingZone(zone.value)) {
+      message(alert, 'Перед импортом выберите рабочую зону.');
+      zone.focus();
+      return;
+    }
+    picker.click();
+  });
   picker.addEventListener('change', async () => {
     const [file] = picker.files;
     picker.value = '';
@@ -284,10 +334,11 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     importing = true;
     importButton.disabled = true;
     sourceType.disabled = true;
+    zone.disabled = true;
     message(alert, '');
     message(feedback, 'Проверяем файл и сохраняем оригинал…');
     try {
-      const { report, duplicate } = await registry.importFile(file, sourceType.value);
+      const { report, duplicate } = await registry.importFile(file, sourceType.value, { zone: zone.value });
       if (loadFailed) {
         try {
           reports = await registry.list();
@@ -305,6 +356,7 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     } finally {
       importing = false;
       sourceType.disabled = false;
+      zone.disabled = false;
       importButton.disabled = false;
     }
   });

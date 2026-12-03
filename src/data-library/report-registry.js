@@ -1,10 +1,15 @@
 import { validateFbsInventory } from './validate-fbs-inventory.js';
 import { inspectProductCatalog, PRODUCT_CATALOG } from '../product-catalog/catalog.js';
+import {
+  FBS_ZONE_STOCK, WB_FBS_STOCK, ZONE_NAMES, inspectStockReport, isWorkingZone,
+} from '../fbs-stock/stock-report.js';
 
 const FBS_INVENTORY = 'FBS_INVENTORY';
 const validators = new Map([
   [FBS_INVENTORY, validateFbsInventory],
   [PRODUCT_CATALOG, bytes => inspectProductCatalog(bytes).report],
+  [FBS_ZONE_STOCK, (bytes, options) => inspectStockReport(bytes, FBS_ZONE_STOCK, options).report],
+  [WB_FBS_STOCK, bytes => inspectStockReport(bytes, WB_FBS_STOCK).report],
 ]);
 
 export function createReportRegistry(storage) {
@@ -13,10 +18,13 @@ export function createReportRegistry(storage) {
       const reports = await storage.listReports();
       return reports.sort((a, b) => b.imported_at.localeCompare(a.imported_at) || a.file_name.localeCompare(b.file_name));
     },
-    async importFile(file, sourceType = FBS_INVENTORY) {
+    async importFile(file, sourceType = FBS_INVENTORY, { zone } = {}) {
       const validate = validators.get(sourceType);
       if (!validate) throw new Error('Этот тип отчёта не поддерживается.');
-      if (sourceType === PRODUCT_CATALOG && file.size > 32 * 1024 * 1024) {
+      if (sourceType === FBS_ZONE_STOCK && !isWorkingZone(zone)) {
+        throw new Error('Для импорта выберите рабочую зону офиса или склада №2.');
+      }
+      if (sourceType !== FBS_INVENTORY && file.size > 32 * 1024 * 1024) {
         throw new Error('Размер файла превышает 32 МиБ. Оригинал не сохранён.');
       }
       if (!globalThis.crypto?.subtle || !globalThis.crypto?.randomUUID) {
@@ -34,9 +42,15 @@ export function createReportRegistry(storage) {
         sha256,
         imported_at: new Date().toISOString(),
         original_ref: reportId,
-        ...validate(bytes),
+        ...validate(bytes, { zone }),
       };
-      return storage.save(report, file.slice(0, file.size, file.type));
+      const saved = await storage.save(report, file.slice(0, file.size, file.type));
+      // Compare against the result of the atomic IndexedDB deduplication.
+      if (sourceType === FBS_ZONE_STOCK && saved.duplicate && saved.report.zone !== zone) {
+        const originalZone = ZONE_NAMES[saved.report.zone] ?? 'неизвестная зона';
+        throw new Error(`Конфликт назначения зоны. Этот файл уже закреплён за зоной «${originalZone}», выбрана зона «${ZONE_NAMES[zone]}».`);
+      }
+      return saved;
     },
     async getOriginal(report) {
       const original = await storage.readOriginal(report.original_ref);

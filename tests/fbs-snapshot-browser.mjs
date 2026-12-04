@@ -40,9 +40,8 @@ try {
   page.on('console', message => {
     if (message.type() === 'error') errors.push(message.text());
   });
-  const nav = page.getByRole('navigation');
-  const analytics = nav.getByRole('link', { name: 'Beltanee Analytics' });
-  const library = nav.getByRole('link', { name: 'Библиотека' });
+  const analytics = { click: () => page.goto(url + '#analytics') };
+  const library = { click: () => page.goto(url + '#library') };
   const dashboard = page.locator('[data-analytics-dashboard]');
   const picker = page.getByLabel('Отчёт FBS Scanner');
 
@@ -113,7 +112,7 @@ try {
   assert.equal(await page.locator('.analytics-badge').textContent(), 'QUARANTINE');
   assert.equal(await dashboard.locator('dl').count(), 0);
 
-  await nav.getByRole('link', { name: 'Калькулятор остатков' }).click();
+  await page.goto(url + '#calculator');
   await page.getByRole('heading', { name: 'Калькулятор остатков' }).waitFor();
   await library.click();
   await page.getByRole('button', { name: 'Синтетика — новая.json' }).click();

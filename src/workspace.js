@@ -1,44 +1,47 @@
 import './workspace.css';
-import { renderStockCalculator } from './stock-calculator.js';
-import { mountDataLibrary } from './data-library/library-view.js';
-import { mountControl, mountOperations, mountWebSettings } from './web-edition/web-view.js';
-import { mountFbsAnalytics } from './fbs-snapshot/analytics-view.js';
+import './fbs-snapshot/analytics.css';
+import './data-library/library.css';
+import './unified/unified.css';
+import { groups, resolveRoute } from './unified/routes.js';
+import { mountScreen, mountSearch } from './unified/screens.js';
 
-const sections = [
-  { id: 'home', title: 'Главная', icon: 'home' },
-  { id: 'analytics', title: 'Beltanee Analytics', icon: 'chart' },
-  { id: 'library', title: 'Библиотека', icon: 'folder' },
-  { id: 'calculator', title: 'Калькулятор остатков', icon: 'calculator' },
-  { id: 'apps', title: 'Приложения', icon: 'apps', description: 'Каталог корпоративных приложений и подключённых рабочих инструментов.' },
-  { id: 'control', title: 'Центр управления', icon: 'control', description: 'Панель для наблюдения за рабочими процессами, фоновыми агентами и автоматизацией.' },
-  { id: 'settings', title: 'Настройки', icon: 'settings', description: 'Параметры рабочей среды и пользовательские предпочтения.' },
-];
-
-const nav = document.querySelector('#workspace-nav');
+const find = id => document.getElementById(id);
+const nav = find('workspace-nav');
+const tabs = find('module-tabs');
 const menu = document.querySelector('.menu-toggle');
-const home = document.querySelector('#home');
-const calculator = document.querySelector('#calculator');
-const library = document.querySelector('#library');
-const analytics = document.querySelector('#analytics');
-const overview = document.querySelector('#section-overview');
-const sectionLabel = document.querySelector('#current-section');
-const overviewTitle = document.querySelector('#overview-title');
-const overviewIcon = document.querySelector('#overview-icon');
-const overviewDescription = document.querySelector('#overview-description');
-const control = document.querySelector('#control');
-const settings = document.querySelector('#settings');
-const views = { home, calculator, library, analytics, control, settings };
-let refreshControl;
-let refreshOperations;
-let settingsReady = false;
-let calculatorReady = false;
-let libraryReady = false;
-let refreshAnalytics;
-let activeView;
+const sidebarToggle = find('sidebar-toggle');
+const theme = find('theme-toggle');
+const main = find('workspace-main');
+const views = new Map();
+const lastTab = {};
+let active;
+let appearance = {};
 
-const navLinks = sections.map(({ id, title, icon }) => {
+try {
+  appearance = JSON.parse(localStorage.getItem('mw.unified.appearance')) ?? {};
+} catch { /* Defaults also work when storage is disabled. */ }
+
+function setAppearance(patch = {}) {
+  appearance = { ...appearance, ...patch };
+  const dark = appearance.theme === 'dark';
+  const compact = appearance.collapsed === true;
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.documentElement.dataset.sidebar = compact ? 'compact' : 'wide';
+  document.documentElement.dataset.density = appearance.density === 'compact' ? 'compact' : 'normal';
+  theme.setAttribute('aria-pressed', String(dark));
+  sidebarToggle.setAttribute('aria-pressed', String(compact));
+  sidebarToggle.setAttribute('aria-label', compact ? 'Развернуть меню' : 'Свернуть меню');
+  sidebarToggle.textContent = compact ? '»' : 'Свернуть меню';
+  try { localStorage.setItem('mw.unified.appearance', JSON.stringify(appearance)); }
+  catch { /* The change still applies to the current session. */ }
+}
+
+const links = groups.map(group => {
+  const [id, title, icon] = group;
   const link = document.createElement('a');
-  link.href = '#' + id;
+  link.href = '#' + group[3][0][0];
+  link.title = title;
+  link.dataset.group = id;
   link.innerHTML = `<svg aria-hidden="true"><use href="#icon-${icon}"/></svg><span>${title}</span>`;
   nav.append(link);
   return link;
@@ -49,76 +52,67 @@ function setMenu(open) {
   nav.classList.toggle('is-open', open);
 }
 
-function showSection(focusHeading = false) {
-  const id = window.location.hash.slice(1);
-  const section = sections.find(item => item.id === id) ?? sections[0];
-  const view = views[section.id] ?? overview;
-  if (view === overview) {
-    overviewTitle.textContent = section.title;
-    overviewIcon.setAttribute('href', '#icon-' + section.icon);
-    overviewDescription.textContent = section.description;
-  }
-  if (view === calculator && !calculatorReady) {
-    renderStockCalculator();
-    const integrated = document.createElement('a');
-    integrated.className = 'analytics-link';
-    integrated.href = '#control';
-    integrated.textContent = 'Из библиотеки · вечерний расчёт';
-    calculator.prepend(integrated);
-    calculatorReady = true;
-  }
-  if (view === library && !libraryReady) {
-    mountDataLibrary(library);
-    libraryReady = true;
-  }
-  if (view === analytics && activeView !== analytics) {
-    if (!refreshAnalytics) {
-      refreshAnalytics = mountFbsAnalytics(analytics);
-      refreshOperations = mountOperations(analytics);
-    } else refreshOperations();
-    refreshAnalytics();
-  }
-  if (view === control && activeView !== control) {
-    if (!refreshControl) refreshControl = mountControl(control);
-    else refreshControl();
-  }
-  if (view === settings && !settingsReady) {
-    mountWebSettings(settings);
-    settingsReady = true;
-  }
-  activeView = view;
-  for (const candidate of [...Object.values(views), overview]) candidate.hidden = candidate !== view;
-  for (const [index, link] of navLinks.entries()) {
-    if (sections[index] === section) link.setAttribute('aria-current', 'page');
+async function navigate(focus = true) {
+  const route = resolveRoute(location.hash, lastTab);
+  const [groupId, groupTitle, , screens] = route.group;
+  if (route.id !== 'evening') lastTab[groupId] = route.id;
+  for (const [index, link] of links.entries()) {
+    const group = groups[index];
+    link.href = '#' + (lastTab[group[0]] ?? group[3][0][0]);
+    if (group[0] === groupId) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  sectionLabel.textContent = section.title;
-  document.title = `${section.title} · MyWorkspace`;
+  tabs.hidden = screens.length < 2;
+  tabs.replaceChildren(...screens.map(([id, title]) => {
+    const link = document.createElement('a');
+    link.href = '#' + id;
+    link.textContent = title;
+    if (id === route.id) link.setAttribute('aria-current', 'page');
+    return link;
+  }));
+  find('current-section').textContent = groupTitle;
+  document.title = route.title + ' · MyWorkspace';
   setMenu(false);
-  if (focusHeading) {
-    const heading = view.querySelector('h1');
+
+  let entry = views.get(route.id);
+  if (!entry) {
+    const root = document.createElement('section');
+    root.className = 'workspace-view';
+    root.id = route.id === 'evening' ? 'control' : route.id;
+    root.setAttribute('aria-label', route.title);
+    find('workspace-views').append(root);
+    entry = { root };
+    views.set(route.id, entry);
+    entry.ready = Promise.resolve(mountScreen(root, route, { setAppearance, getAppearance: () => appearance }))
+      .then(refresh => { entry.refresh = refresh; })
+      .catch(() => { root.textContent = 'Не удалось открыть экран. Обновите страницу для повторной попытки.'; });
+  }
+  active = route;
+  for (const view of views.values()) view.root.hidden = view !== entry;
+  await entry.ready;
+  if (active !== route) return;
+  await entry.refresh?.(route);
+  if (active !== route) return;
+  if (focus) {
+    const heading = entry.root.querySelector('h1') ?? main;
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
 }
 
-menu.addEventListener('click', () => setMenu(menu.getAttribute('aria-expanded') !== 'true'));
-nav.addEventListener('click', event => {
-  if (event.target.closest('a')?.matches('[aria-current="page"]')) showSection(true);
-});
-window.addEventListener('hashchange', () => showSection(true));
-
-const today = document.querySelector('#today');
-today.textContent = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
-
-try {
-  const profile = JSON.parse(localStorage.getItem('myworkspace.profile.v1'));
-  if (typeof profile?.name === 'string' && profile.name.trim()) {
-    document.querySelector('#home-heading').textContent = `Чем сегодня займёмся, ${profile.name.trim()}?`;
-  }
-} catch {
-  // The workspace also works with storage disabled or an unreadable saved profile.
-}
-
-showSection();
+menu.onclick = () => setMenu(menu.getAttribute('aria-expanded') !== 'true');
+sidebarToggle.onclick = () => setAppearance({ collapsed: !appearance.collapsed });
+theme.onclick = () => {
+  setAppearance({ theme: appearance.theme === 'dark' ? 'light' : 'dark' });
+  if (active?.id === 'appearance') views.get('appearance').refresh?.(active);
+};
+document.addEventListener('keydown', event => { if (event.key === 'Escape') setMenu(false); });
+document.querySelector('.skip-link').onclick = event => {
+  event.preventDefault();
+  main.focus();
+};
+window.addEventListener('hashchange', () => navigate());
+setAppearance();
+mountSearch(find('search-open'));
+navigate(false);

@@ -64,6 +64,16 @@ export function createGoogleReader({ fetcher = globalThis.fetch, now = Date.now 
       return read('https://sheets.googleapis.com/v4/spreadsheets/' + id(fileId)
         + '/values/' + encodeURIComponent(range), SHEETS);
     },
+    readSheets(fileId, ranges) {
+      if (!Array.isArray(ranges) || !ranges.length || ranges.length > 12
+        || ranges.some(range => typeof range !== 'string' || !range.trim() || range.length > 200)) {
+        throw new Error('INVALID_SHEET_RANGE');
+      }
+      const params = new URLSearchParams({ majorDimension: 'ROWS', valueRenderOption: 'FORMATTED_VALUE' });
+      for (const range of ranges) params.append('ranges', range);
+      return read('https://sheets.googleapis.com/v4/spreadsheets/' + id(fileId)
+        + '/values:batchGet?' + params, SHEETS);
+    },
     pickPrivateFile(picker, apiKey, projectNumber, origin) {
       if (!token || expires <= now()) return Promise.reject(new Error('GOOGLE_SIGN_IN_REQUIRED'));
       if (!scopes.has(DRIVE)) return Promise.reject(new Error('GOOGLE_SCOPE_REQUIRED'));

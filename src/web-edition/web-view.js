@@ -520,54 +520,66 @@ export function mountControl(root) {
   return mountOperations(root, true);
 }
 
-export function mountWebSettings(root) {
-  root.append(el('h1', 'Настройки'));
-  const storage = el('section', null, 'analytics-panel web-operation');
-  root.append(storage);
-  storage.append(el('h2', 'Локальные параметры'));
-  for (const [key, label] of [['critical', 'Критический остаток FBS'], ['legacyFbs', 'Порог представления FBS >'], ['legacyFbo', 'Порог представления FBO ≥']]) {
-    const input = el('input');
-    input.type = 'number';
-    input.min = '0';
-    input.value = settings()[key];
-    input.addEventListener('change', () => {
-      if (!Number.isSafeInteger(input.valueAsNumber) || input.valueAsNumber < 0) return;
-      try { localStorage.setItem('mw.web.settings', JSON.stringify({ ...settings(), [key]: input.valueAsNumber })); }
-      catch { input.setCustomValidity('Не удалось сохранить настройку.'); }
-    });
-    storage.append(labeled(label, input));
+export function mountWebSettings(root, screen) {
+  root.append(el('h1', screen === 'connections' ? 'Подключения' : 'Рабочие правила'));
+  if (screen !== 'connections') {
+    const storage = el('section', null, 'analytics-panel web-operation');
+    root.append(storage);
+    storage.append(el('h2', 'Локальные параметры'));
+    for (const [key, label] of [['critical', 'Критический остаток FBS'], ['legacyFbs', 'Порог представления FBS >'], ['legacyFbo', 'Порог представления FBO ≥']]) {
+      const input = el('input');
+      input.type = 'number';
+      input.min = '0';
+      input.value = settings()[key];
+      input.addEventListener('change', () => {
+        if (!Number.isSafeInteger(input.valueAsNumber) || input.valueAsNumber < 0) return;
+        try { localStorage.setItem('mw.web.settings', JSON.stringify({ ...settings(), [key]: input.valueAsNumber })); }
+        catch { input.setCustomValidity('Не удалось сохранить настройку.'); }
+      });
+      storage.append(labeled(label, input));
+    }
+    const flags = el('section', null, 'analytics-panel web-operation');
+    const flagScope = el('input');
+    flagScope.value = readLocal('withdrawal')?.selectedScope ?? '';
+    const flagBarcode = el('input');
+    flagBarcode.inputMode = 'numeric';
+    const flagState = el('select');
+    flagState.append(new Option('UNKNOWN', 'UNKNOWN'), new Option('Выводится', 'WITHDRAWAL'));
+    const flagReason = el('input');
+    const flagStatus = el('p');
+    flags.append(el('h2', 'Локальные флаги ассортимента'), labeled('Кабинет флагов', flagScope),
+      labeled('Баркод флага', flagBarcode), labeled('Статус вывода', flagState), labeled('Основание флага', flagReason),
+      action('Сохранить локальную отметку', () => {
+        const key = flagScope.value.trim();
+        const barcode = flagBarcode.value.trim();
+        const reason = flagReason.value.trim();
+        if (!key || !/^\d{13}$/.test(barcode) || !reason) {
+          flagStatus.textContent = 'Укажите кабинет, 13-значный баркод и основание.';
+          return;
+        }
+        try {
+          const previous = readLocal('withdrawal') ?? {};
+          const scoped = previous.byScope?.[key] ?? {};
+          writeLocal('withdrawal', {
+            selectedScope: key, byScope: { ...previous.byScope, [key]: {
+              ...scoped, [barcode]: { state: flagState.value, reason, at: new Date().toISOString(), version: (scoped[barcode]?.version ?? 0) + 1 },
+            } },
+          });
+          flagStatus.textContent = 'Ручная отметка сохранена для выбранного кабинета.';
+        } catch (error) { flagStatus.textContent = error.message; }
+      }), flagStatus);
+    root.append(flags);
+    return;
   }
-  const flags = el('section', null, 'analytics-panel web-operation');
-  const flagScope = el('input');
-  flagScope.value = readLocal('withdrawal')?.selectedScope ?? '';
-  const flagBarcode = el('input');
-  flagBarcode.inputMode = 'numeric';
-  const flagState = el('select');
-  flagState.append(new Option('UNKNOWN', 'UNKNOWN'), new Option('Выводится', 'WITHDRAWAL'));
-  const flagReason = el('input');
-  const flagStatus = el('p');
-  flags.append(el('h2', 'Локальные флаги ассортимента'), labeled('Кабинет флагов', flagScope),
-    labeled('Баркод флага', flagBarcode), labeled('Статус вывода', flagState), labeled('Основание флага', flagReason),
-    action('Сохранить локальную отметку', () => {
-      const key = flagScope.value.trim();
-      const barcode = flagBarcode.value.trim();
-      const reason = flagReason.value.trim();
-      if (!key || !/^\d{13}$/.test(barcode) || !reason) {
-        flagStatus.textContent = 'Укажите кабинет, 13-значный баркод и основание.';
-        return;
-      }
-      try {
-        const previous = readLocal('withdrawal') ?? {};
-        const scoped = previous.byScope?.[key] ?? {};
-        writeLocal('withdrawal', {
-          selectedScope: key, byScope: { ...previous.byScope, [key]: {
-            ...scoped, [barcode]: { state: flagState.value, reason, at: new Date().toISOString(), version: (scoped[barcode]?.version ?? 0) + 1 },
-          } },
-        });
-        flagStatus.textContent = 'Ручная отметка сохранена для выбранного кабинета.';
-      } catch (error) { flagStatus.textContent = error.message; }
-    }), flagStatus);
-  root.append(flags);
+  const scanner = el('section', null, 'analytics-panel web-operation');
+  const scannerLink = el('a', 'Открыть FBS Scanner', 'analytics-link');
+  scannerLink.href = 'https://fbswb.tiovskiy.ru/';
+  scannerLink.target = '_blank';
+  scannerLink.rel = 'noopener noreferrer';
+  const libraryLink = el('a', 'Импортировать выгрузку', 'analytics-link');
+  libraryLink.href = '#library';
+  scanner.append(el('h2', 'Scanner Bridge'), el('p', 'Рабочий режим: сохраните JSON в расширении, затем импортируйте его локально.'), scannerLink, libraryLink);
+  root.append(scanner);
   const google = el('section', null, 'analytics-panel web-operation');
   const reader = createGoogleReader();
   const client = el('input');

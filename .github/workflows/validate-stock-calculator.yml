@@ -16,7 +16,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node tests/stock-calculator.mjs
-      - run: node --test tests/data-library.mjs tests/fbs-snapshot.mjs tests/product-catalog.mjs tests/fbs-stock.mjs tests/web-edition.mjs tests/web-stabilization.mjs tests/unified-routes.mjs tests/web-completion.mjs tests/production-experience.mjs
+      - run: node --test tests/data-library.mjs tests/fbs-snapshot.mjs tests/product-catalog.mjs tests/fbs-stock.mjs tests/web-edition.mjs tests/web-stabilization.mjs tests/unified-routes.mjs tests/web-completion.mjs
       - run: pnpm build
       - run: node scripts/build-scanner-bridge.mjs
       - run: unzip -t dist-extension/Scanner-Bridge.zip

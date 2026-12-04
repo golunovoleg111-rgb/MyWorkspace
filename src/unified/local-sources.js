@@ -1,4 +1,3 @@
-import { beltaneeSession } from './beltanee-sheet.js';
 import { createIndexedDbStorage } from '../data-library/indexeddb-storage.js';
 import { createReportRegistry } from '../data-library/report-registry.js';
 import { orderFbsReports, selectFbsReport } from '../fbs-snapshot/report-selection.js';
@@ -19,12 +18,7 @@ export function inspect(report) {
 
 export async function scannerSnapshot() {
   const reports = await registry.list();
-  const ordered = orderFbsReports(reports);
-  const scope = beltaneeSession.current.snapshot?.model?.account;
-  const known = new Set(ordered.filter(entry => entry.account).map(entry => entry.account));
-  const compatible = scope ? ordered.filter(entry => !entry.account || entry.account === scope) : ordered;
-  if (!scope && known.size > 1) return null;
-  const result = await selectFbsReport(compatible, entry => registry.getOriginal(entry));
+  const result = await selectFbsReport(orderFbsReports(reports), entry => registry.getOriginal(entry));
   if (!result?.snapshot) return null;
   return result;
 }

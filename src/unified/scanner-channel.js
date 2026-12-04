@@ -58,8 +58,8 @@ export function scannerClient(runtime, extensionId, callbacks) {
   };
 }
 
-export async function receiveScannerRaw(client, registry, limited, jobId) {
-  const descriptor = await client.send('RAW_INFO', { limited, jobId });
+export async function receiveScannerRaw(client, registry, limited) {
+  const descriptor = await client.send('RAW_INFO', { limited });
   if (!descriptor || !/^[0-9a-f-]{36}$/i.test(descriptor.id) || !/^[a-f0-9]{64}$/.test(descriptor.sha256)
     || !Number.isSafeInteger(descriptor.size) || descriptor.size < 1 || descriptor.size > RAW_LIMIT
     || descriptor.limited !== limited || !/^STORAGE:[\w-]+:$/.test(descriptor.scope)) throw new Error('Некорректный заголовок передачи.');
@@ -77,7 +77,7 @@ export async function receiveScannerRaw(client, registry, limited, jobId) {
     if (await sha256(storage) !== descriptor.sha256) throw new Error('Контрольная сумма JSON не совпадает.');
     const payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(storage));
     const validation = validateFbsInventory(storage);
-    if (validation.validation_status === 'QUARANTINE' || (jobId && validation.validation_status !== 'ACCEPTED') || (limited && validation.validation_status === 'ACCEPTED')
+    if (validation.validation_status === 'QUARANTINE' || (limited && validation.validation_status === 'ACCEPTED')
       || !Array.isArray(payload.boxes) || !payload.boxes.length || payload.boxes.some(box =>
         typeof box.qr_code !== 'string' || !box.qr_code.startsWith(descriptor.scope))) throw new Error('Снимок не соответствует согласованной организации или полноте.');
     const name = `scanner-${limited ? 'point-' : ''}${descriptor.sha256.slice(0, 12)}.json`;

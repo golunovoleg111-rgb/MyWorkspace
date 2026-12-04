@@ -82,14 +82,14 @@ async function currentFbs() {
   const scope = 'STORAGE:' + model.account + ':';
   const comparable = data.boxes.every(box => box.qr_code.startsWith(scope)) &&
     model.assignments.rows.every(row => row.qr.startsWith(scope))
-    && !result.skippedNewer && ![model.assortment, model.boxes, model.assignments].some(item => item.retained) && fresh([data.finished_at, model.assortment.asOf, model.boxes.asOf, model.assignments.asOf]);
+    && !result.skippedNewer && fresh([data.finished_at, model.assortment.asOf, model.boxes.asOf, model.assignments.asOf]);
   const source = `${google.fingerprint}:${result.entry.sha256}`;
   return { source, decisions: replenishmentDecisions(model, data, { comparable, source, scannerDate: data.finished_at, layoutDate: model.boxes.asOf }) };
 }
 
 function currentFbo() {
   const google = currentGoogle();
-  if (!google?.model.boxes.complete || google.model.boxes.retained || !fresh([google.model.boxes.asOf])) return null;
+  if (!google?.model.boxes.complete || !fresh([google.model.boxes.asOf])) return null;
   return google;
 }
 
@@ -118,33 +118,16 @@ export async function replenishmentPanel(root) {
     const cells = source.decisions;
     status.textContent = `Проверено пустых рабочих ячеек: ${cells.length}. Кандидаты используют общий резерв.`;
     const select = node('select');
-    const groups = node('div');
-    groups.className = 'source-readiness';
-    for (const [type, name] of [['A', 'С подсказкой Scanner'], ['B', 'По истории ячейки'], ['C', 'Без учтённых поступлений']]) {
-      const options = cells.map((row, index) => ({ row, index })).filter(item => item.row.scenario === type);
-      const ready = options.filter(item => !item.row.blockers.length && item.row.candidates.some(line => line.limit > 0)).length;
-      groups.append(node('p', `${type} · ${name}. Готово к проверке: ${ready} из ${options.length}.`));
-      if (!options.length) continue;
-      const group = node('optgroup');
-      group.label = type + ' · ' + name;
-      group.append(...options.map(({ row, index }) => new Option(`${row.qr} · ${row.article ?? 'Товар неизвестен'}`, String(index))));
-      select.append(group);
-    }
-    body.append(groups);
+    select.append(...cells.map((row, index) => new Option(`${row.scenario} · ${row.qr} · ${row.article ?? 'Товар неизвестен'}`, String(index))));
     const selection = node('div');
     field(body, 'Целевая ячейка', select);
     body.append(selection, link('Открыть локальные планы', 'work-plan'));
     const draw = () => {
       selection.replaceChildren();
-      const cell = select.value ? cells[Number(select.value)] : null;
+      const cell = cells[select.selectedIndex];
       if (!cell) return;
       selection.append(node('p', `Товар: ${cell.article ?? '—'} / ${cell.size ?? '—'}. Адрес: ${cell.targetAddress ?? '—'}.`));
       selection.append(node('p', cell.action));
-      const evidence = node('details');
-      evidence.append(node('summary', 'Источники и дата проверки'),
-        node('p', 'Снимок Scanner: ' + (cell.evidence?.scannerDate ?? 'дата неизвестна')),
-        node('p', 'Расстановка: ' + (cell.evidence?.layoutDate ?? 'дата неизвестна')));
-      selection.append(evidence);
       for (const reason of cell.blockers) selection.append(node('p', blocked[reason]));
       for (const line of cell.candidates) {
         selection.append(node('p', `${line.source} · ${line.address} · наблюдалось ${line.available} · для цели до ${line.limit}`));
@@ -168,8 +151,6 @@ export async function replenishmentPanel(root) {
   }
   const refresh = () => render().catch(error => { status.textContent = error.message; });
   document.addEventListener('mw:beltanee-snapshot', refresh);
-  document.addEventListener('mw:scanner-import', refresh);
-  document.addEventListener('mw:source-change', refresh);
   await refresh();
   return refresh;
 }

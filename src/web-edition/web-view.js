@@ -1,6 +1,6 @@
 import './web-view.css';
-import { createIndexedDbStorage } from '../data-library/indexeddb-storage.js';
-import { createReportRegistry } from '../data-library/report-registry.js';
+import { registry } from '../unified/local-sources.js';
+import { selectSourceRevision } from '../data-library/source-selection.js';
 import { WB_FBO_STOCK, WB_FBS_ORDERS } from './wb-reports.js';
 import { evening, makeReconciliation } from './operations.js';
 import { buildApprovedOutput, inspectOutputTemplate } from './output.js';
@@ -31,7 +31,6 @@ const CONFIRMATIONS = [
 ];
 const MUST_CONFIRM = new Set(['office', 'warehouse2', 'orders', 'catalog', 'wb']);
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const registry = createReportRegistry(createIndexedDbStorage());
 const localRuns = createLocalRuns();
 const lifecycle = createRunLibraryLifecycle(registry, localRuns);
 
@@ -183,7 +182,18 @@ export function mountOperations(root, control = false) {
   const panel = el('section', null, 'analytics-panel web-operation');
   root.append(panel);
   const settingsForRun = () => settings();
-  panel.append(el('h2', 'Выбор набора источников'), el('p', 'Дата импорта помогает найти файл. Дату наблюдения и охват подтверждает оператор.'));
+  panel.append(el('h2', control ? '1. Данные готовы?' : 'Выбор набора источников'),
+    el('p', control ? 'Нужны рабочие остатки офиса и склада №2, WB New, каталог и контрольный отчёт WB.' : 'Дата импорта помогает найти файл. Дату наблюдения и охват подтверждает оператор.'));
+  const readiness = el('div', null, 'source-readiness');
+  const selection = el('details');
+  const optionalSources = el('details');
+  optionalSources.append(el('summary', 'Дополнительные отчёты для сверки'));
+  if (control) {
+    const library = el('a', 'Загрузить недостающие файлы', 'analytics-link');
+    library.href = '#library';
+    selection.append(el('summary', 'Уточнить источники и отсечки'));
+    panel.append(readiness, library, selection);
+  }
   const selectors = el('div', null, 'web-grid');
   const form = el('form');
   const ops = el('div', null, 'web-grid');
@@ -195,7 +205,8 @@ export function mountOperations(root, control = false) {
     const container = el('div', null, 'web-source');
     const status = el('small', 'Источник не выбран.');
     container.append(labeled(label, select), status);
-    selectors.append(container);
+    if (control && (key === 'scanner' || key === 'fbo')) optionalSources.append(container);
+    else selectors.append(container);
     let account = null;
     let observed = null;
     if (MUST_CONFIRM.has(key)) {
@@ -211,7 +222,8 @@ export function mountOperations(root, control = false) {
     }
     sourceControls.set(key, { select, account, observed, status });
   }
-  panel.append(selectors);
+  if (control) selection.append(selectors, optionalSources);
+  else panel.append(selectors);
 
   function input(label, type = 'text') {
     const entry = el('input');
@@ -244,21 +256,33 @@ export function mountOperations(root, control = false) {
     const saved = readLocal('operator-profile');
     scope.value = saved?.scope ?? '';
     sellerWarehouse.value = saved?.warehouse ?? '';
+    maxSkew.value = saved?.maxSkew ?? '';
+    maxAge.value = saved?.maxAge ?? '';
+    mode.value = saved?.mode ?? '';
     const apply = action('Сохранить профиль и применить кабинет к выбранным источникам', () => {
       if (!scope.value.trim() || !sellerWarehouse.value.trim()) {
         summary.textContent = 'Укажите кабинет и склад продавца.';
         return;
       }
       try {
-        writeLocal('operator-profile', { scope: scope.value.trim(), warehouse: sellerWarehouse.value.trim() });
+        writeLocal('operator-profile', { scope: scope.value.trim(), warehouse: sellerWarehouse.value.trim(), maxSkew: maxSkew.value, maxAge: maxAge.value, mode: mode.value });
         for (const source of sourceControls.values()) if (source.account && source.select.value) source.account.value = scope.value.trim();
         invalidate();
         summary.textContent = 'Кабинет внесён в выбранные отчёты. Отсечки и условия подтверждаются отдельно.';
       } catch (error) { summary.textContent = error.message; }
     });
     ops.prepend(apply);
-    panel.prepend(el('p', '1. Выберите подтверждённые отчёты. 2. Примените кабинет и укажите фактические отсечки в МСК. 3. Проверьте условия и запустите расчёт.'));
-    panel.append(form);
+    const rules = el('details');
+    rules.append(el('summary', 'Кабинет, шаблон и правила WB'), ops);
+    const daily = el('div', null, 'web-pool');
+    function move(input) { daily.append(input.parentElement); }
+    move(actor);
+    move(reason);
+    for (const [key, input] of checkboxes) {
+      if (!['zeros', 'approvedTemplate', 'replaceCoverage'].includes(key)) move(input);
+    }
+    form.append(daily, rules);
+    panel.append(el('h2', '2. Склад закончил работу?'), form, el('h2', '3. Результат и проверка'));
   } else {
     panel.append(el('p', 'Рабочая сумма и нули появятся после подтверждения области двух выгрузок.'));
     const controls = el('fieldset', null, 'web-pool');
@@ -274,7 +298,9 @@ export function mountOperations(root, control = false) {
   const content = el('div', null, 'web-data');
   const historyArea = el('section', null, 'analytics-panel web-operation');
   const history = control ? mountHistory(historyArea) : null;
-  panel.append(command, summary, tools, content);
+  panel.append(command, summary, content);
+  if (control) panel.append(el('h2', '4. Скачать Excel'));
+  panel.append(tools);
   if (control) root.append(historyArea);
   let entries = new Map();
   let revision = 0;
@@ -294,27 +320,52 @@ export function mountOperations(root, control = false) {
     }
   }
   form.addEventListener('input', () => invalidate());
-  selectors.addEventListener('input', event => {
+  const changeSource = event => {
     invalidate(event.target.tagName === 'SELECT');
+    showReadiness();
     if (event.target.tagName === 'SELECT') {
       const report = entries.get(event.target.value);
       event.target.parentElement.nextElementSibling.textContent = report ? `Записанный статус ${report.validation_status}. Оригинал будет перепроверен.` : 'Источник не выбран.';
     }
-  });
+  };
+  selectors.addEventListener('input', changeSource);
+  optionalSources.addEventListener('input', changeSource);
+
+  function showReadiness() {
+    if (!control) return;
+    readiness.replaceChildren();
+    for (const [key, label] of SOURCES.filter(([id]) => MUST_CONFIRM.has(id))) {
+      const current = sourceControls.get(key);
+      const entry = entries.get(current.select.value);
+      const observation = entry?.as_of ? new Date(entry.as_of).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) + ' МСК' : 'Дата факта требует проверки';
+      const quality = !entry ? 'Нужен подтверждённый файл' : entry.validation_status === 'PARTIAL' ? 'Недостаточный охват'
+        : entry.validation_status === 'QUARANTINE' ? 'Ошибка данных' : observation;
+      readiness.append(el('p', `${label}: ${entry ? entry.file_name + ' · ' : ''}${quality}`));
+    }
+  }
 
   async function refresh() {
     try {
       const reports = await registry.list();
       entries = new Map(reports.map(entry => [entry.report_id, entry]));
       for (const [key, , type, zone] of SOURCES) {
-        const { select } = sourceControls.get(key);
+        const { select, account, observed } = sourceControls.get(key);
         const previous = select.value;
         select.replaceChildren(new Option('Выберите отчёт', ''), ...reports
           .filter(entry => entry.source_type === type && (!zone || entry.zone === zone))
           .map(entry => new Option(`${entry.file_name} · импорт ${entry.imported_at.slice(0, 16)} · ${entry.validation_status}`, entry.report_id)));
         if ([...select.options].some(option => option.value === previous)) select.value = previous;
         else if (previous) select.dispatchEvent(new Event('input', { bubbles: true }));
+        else if (control && MUST_CONFIRM.has(key) && scope.value.trim()) {
+          const result = selectSourceRevision(reports, { type, zone, account: scope.value.trim() });
+          if (result.entry) {
+            select.value = result.entry.report_id;
+            account.value = result.entry.account;
+            if (observed && key !== 'catalog') observed.value = new Date(Date.parse(result.entry.as_of) + 10800000).toISOString().slice(0, 16);
+          }
+        }
       }
+      showReadiness();
     } catch (error) { summary.textContent = error.message; }
   }
 
@@ -500,23 +551,13 @@ export function mountOperations(root, control = false) {
   });
   command.append(calculate);
   refresh();
+  if (control) document.addEventListener('mw:source-change', refresh);
   history?.();
   return refresh;
 }
 
 export function mountControl(root) {
   root.append(el('h1', 'Центр управления'), el('p', 'Утренний цикл 10:30 МСК · Вечерний цикл 18:30 МСК. Циклы запускаются оператором.'));
-  const bridge = el('section', null, 'analytics-panel web-operation');
-  bridge.append(el('h2', 'Scanner Bridge'), el('p', 'LIVE_PENDING · Установите расширение, выберите авторизованную вкладку и сохраните JSON. Затем импортируйте снимок в библиотеку.'));
-  const guide = el('a', 'Сборка, скачивание и проверка расширения', 'analytics-link');
-  guide.href = 'https://github.com/golunovoleg111-rgb/MyWorkspace/blob/workspace-web-stabilization/USER_GUIDE.txt';
-  guide.target = '_blank';
-  guide.rel = 'noopener noreferrer';
-  bridge.append(guide);
-  const library = el('a', 'Открыть библиотеку', 'analytics-link');
-  library.href = '#library';
-  bridge.append(library);
-  root.append(bridge);
   return mountOperations(root, true);
 }
 

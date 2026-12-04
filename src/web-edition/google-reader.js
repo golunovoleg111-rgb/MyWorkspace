@@ -7,18 +7,40 @@ export function createGoogleReader({ fetcher = globalThis.fetch, now = Date.now 
   let expires = 0;
   let session = 0;
 
-  async function read(url, scope) {
+  async function read(url, scope, options = {}) {
     if (!token || expires <= now()) throw new Error('GOOGLE_SIGN_IN_REQUIRED');
     if (!scopes.has(scope)) throw new Error('GOOGLE_SCOPE_REQUIRED');
     const active = session;
-    const response = await fetcher(url, { method: 'GET', headers: { Authorization: 'Bearer ' + token }, redirect: 'error' });
+    const response = await fetcher(url, { method: options.method ?? 'GET', body: options.body,
+      headers: { Authorization: 'Bearer ' + token, ...options.headers }, redirect: 'error' });
     if (active !== session) throw new Error('GOOGLE_SESSION_CHANGED');
     if (response.status === 401) { clear(); throw new Error('GOOGLE_SIGN_IN_REQUIRED'); }
     if (response.status === 403) throw new Error('GOOGLE_PERMISSION_OR_QUOTA');
     if (response.status === 404) throw new Error('GOOGLE_NOT_FOUND');
+    if (response.status === 409) throw new Error('GOOGLE_CONFLICT');
     if (response.status === 429) throw new Error('GOOGLE_QUOTA');
     if (!response.ok) throw new Error('GOOGLE_READ_ERROR');
-    const payload = await response.json();
+    let payload;
+    if (options.limit && response.body) {
+      if (Number(response.headers.get('Content-Length')) > options.limit) throw new Error('GOOGLE_UPLOAD_LIMIT');
+      const stream = response.body.getReader();
+      const decode = new TextDecoder('utf-8', { fatal: true });
+      let text = '';
+      let length = 0;
+      try {
+        for (;;) {
+          const chunk = await stream.read();
+          if (chunk.done) break;
+          length += chunk.value.byteLength;
+          if (length > options.limit) {
+            await stream.cancel();
+            throw new Error('GOOGLE_UPLOAD_LIMIT');
+          }
+          text += decode.decode(chunk.value, { stream: true });
+        }
+        payload = JSON.parse(text + decode.decode());
+      } finally { stream.releaseLock(); }
+    } else payload = await response.json();
     if (active !== session) throw new Error('GOOGLE_SESSION_CHANGED');
     if (expires <= now()) { clear(); throw new Error('GOOGLE_SIGN_IN_REQUIRED'); }
     return payload;
@@ -29,6 +51,16 @@ export function createGoogleReader({ fetcher = globalThis.fetch, now = Date.now 
     if (typeof value !== 'string' || !/^[\w-]{8,200}$/.test(value)) throw new Error('INVALID_GOOGLE_RESOURCE');
     return encodeURIComponent(value);
   };
+
+  const drive = 'https://www.googleapis.com/drive/v3/files';
+  const fileFields = 'id,name,mimeType,parents,trashed,appProperties,capabilities(canAddChildren)';
+  async function verifyPrivate(fileId) {
+    const permissions = await read(drive + '/' + id(fileId) + '/permissions?fields=nextPageToken,permissions(type)', DRIVE);
+    if (permissions.nextPageToken || !Array.isArray(permissions.permissions)
+      || !permissions.permissions.length || permissions.permissions.some(item => !['user', 'group'].includes(item.type))) {
+      throw new Error('GOOGLE_PRIVATE_ACL_UNVERIFIED');
+    }
+  }
 
   return {
     get expiresAt() { return expires; },
@@ -76,14 +108,16 @@ export function createGoogleReader({ fetcher = globalThis.fetch, now = Date.now 
       return read('https://sheets.googleapis.com/v4/spreadsheets/' + id(fileId)
         + '/values:batchGet?' + params, SHEETS);
     },
-    pickPrivateFile(picker, apiKey, projectNumber, origin) {
+    pickPrivateFile(picker, apiKey, projectNumber, origin, folder = false) {
       if (!token || expires <= now()) return Promise.reject(new Error('GOOGLE_SIGN_IN_REQUIRED'));
       if (!scopes.has(DRIVE)) return Promise.reject(new Error('GOOGLE_SCOPE_REQUIRED'));
       if (!picker?.PickerBuilder || !/^[\w-]{15,120}$/.test(apiKey) || !/^\d+$/.test(projectNumber)
         || origin !== globalThis.location?.origin) return Promise.reject(new Error('GOOGLE_PICKER_NOT_CONFIGURED'));
       const active = session;
       return new Promise((resolve, reject) => {
-        const view = new picker.DocsView(picker.ViewId.DOCS).setMimeTypes('application/json');
+        const view = new picker.DocsView(picker.ViewId.DOCS);
+        if (folder) view.setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes('application/vnd.google-apps.folder');
+        else view.setMimeTypes('application/json');
         new picker.PickerBuilder().setAppId(projectNumber).setDeveloperKey(apiKey)
           .setOrigin(origin).setOAuthToken(token).addView(view)
           .setCallback(data => {
@@ -99,14 +133,71 @@ export function createGoogleReader({ fetcher = globalThis.fetch, now = Date.now 
       });
     },
     async readPrivateBundle(fileId) {
-      const origin = 'https://www.googleapis.com/drive/v3/files/' + id(fileId);
       const active = session;
-      const permissions = await read(origin + '/permissions?fields=nextPageToken,permissions(type)', DRIVE);
-      if (active !== session || permissions.nextPageToken || !Array.isArray(permissions.permissions)
-        || !permissions.permissions.length || permissions.permissions.some(item => !['user', 'group'].includes(item.type))) {
-        throw new Error('GOOGLE_PRIVATE_ACL_UNVERIFIED');
+      await verifyPrivate(fileId);
+      if (active !== session) throw new Error('GOOGLE_SESSION_CHANGED');
+      return read(drive + '/' + id(fileId) + '?alt=media', DRIVE, { limit: 4_000_000 });
+    },
+    async verifyLibraryFolder(folderId, write = false) {
+      const active = session;
+      const folder = await read(drive + '/' + id(folderId) + '?fields=' + fileFields, DRIVE);
+      if (folder.mimeType !== 'application/vnd.google-apps.folder' || folder.trashed
+        || (write && folder.capabilities?.canAddChildren !== true)) throw new Error('GOOGLE_FOLDER_UNVERIFIED');
+      if (active !== session) throw new Error('GOOGLE_SESSION_CHANGED');
+      await verifyPrivate(folderId);
+      return folder;
+    },
+    async listLibrary(folderId) {
+      const active = session;
+      await this.verifyLibraryFolder(folderId);
+      const q = "'" + id(folderId) + "' in parents and trashed=false and mimeType='application/json' and appProperties has { key='mwState' and value='committed' }";
+      const query = new URLSearchParams({ q, fields: 'nextPageToken,files(' + fileFields + ')', pageSize: '100' });
+      const items = [];
+      const tokens = new Set();
+      for (;;) {
+        if (active !== session) throw new Error('GOOGLE_SESSION_CHANGED');
+        const result = await read(drive + '?' + query, DRIVE);
+        if (!Array.isArray(result.files)) throw new Error('GOOGLE_LIBRARY_UNVERIFIED');
+        items.push(...result.files);
+        if (!result.nextPageToken) return items;
+        if (tokens.has(result.nextPageToken) || tokens.size >= 19) throw new Error('GOOGLE_LIBRARY_LIMIT');
+        tokens.add(result.nextPageToken);
+        query.set('pageToken', result.nextPageToken);
       }
-      return read(origin + '?alt=media', DRIVE);
+    },
+    async newLibraryId() {
+      const generated = await read(drive + '/generateIds?count=1&space=drive&type=files', DRIVE);
+      id(generated.ids?.[0]);
+      return generated.ids[0];
+    },
+    libraryFile(fileId) { return read(drive + '/' + id(fileId) + '?fields=' + fileFields, DRIVE); },
+    async stageLibraryFile(folderId, fileId, operation, json) {
+      const active = session;
+      await this.verifyLibraryFolder(folderId, true);
+      if (active !== session) throw new Error('GOOGLE_SESSION_CHANGED');
+      id(fileId);
+      if (!/^[a-f0-9]{64}$/.test(operation) || new TextEncoder().encode(json).length > 4_000_000) throw new Error('GOOGLE_UPLOAD_LIMIT');
+      const boundary = 'mw_' + crypto.randomUUID();
+      const metadata = { id: fileId, name: 'MyWorkspace-' + operation.slice(0, 12) + '.json', parents: [folderId],
+        mimeType: 'application/json', appProperties: { mwState: 'staging', mwOperation: operation } };
+      const body = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(metadata)
+        + '\r\n--' + boundary + '\r\nContent-Type: application/json\r\n\r\n' + json + '\r\n--' + boundary + '--';
+      return read('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=' + fileFields, DRIVE, {
+        method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body,
+      });
+    },
+    async commitLibraryFile(folderId, fileId, operation) {
+      const active = session;
+      await this.verifyLibraryFolder(folderId, true);
+      const file = await this.libraryFile(fileId);
+      if (active !== session || file.trashed || file.parents?.length !== 1 || file.parents[0] !== folderId
+        || file.appProperties?.mwOperation !== operation || file.appProperties.mwState !== 'staging') throw new Error('GOOGLE_LIBRARY_CONFLICT');
+      await verifyPrivate(fileId);
+      if (active !== session) throw new Error('GOOGLE_SESSION_CHANGED');
+      return read(drive + '/' + id(fileId) + '?fields=' + fileFields, DRIVE, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appProperties: { mwState: 'committed', mwOperation: operation } }),
+      });
     },
   };
 }

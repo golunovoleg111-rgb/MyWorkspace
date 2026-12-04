@@ -83,7 +83,7 @@ try {
   };
   for (const [route, name] of [
     ['home', 'HOME'], ['analytics', 'ANALYTICS'], ['product', 'PRODUCT'],
-    ['decisions', 'DECISIONS'], ['supply-demand', 'SUPPLY'], ['calculator', 'CALCULATOR'], ['library', 'DATA'],
+    ['decisions', 'DECISIONS'], ['settings', 'SETTINGS'], ['control', 'EVENING'], ['supply-demand', 'SUPPLY'], ['calculator', 'CALCULATOR'], ['library', 'DATA'],
   ]) {
     await page.goto(url + '#' + route);
     await page.locator('#' + route + ' h1').waitFor();
@@ -99,9 +99,10 @@ try {
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   assert.equal(await page.locator('html').getAttribute('data-sidebar'), 'compact');
   await save('DARK');
-  for (const width of [1920, 1440, 1366, 390]) {
-    await page.setViewportSize({ width, height: 900 });
+  for (const [width, height] of [[1920, 1080], [1440, 900], [1366, 768], [390, 844]]) {
+    await page.setViewportSize({ width, height });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    if (width === 1920 || width === 1366) await save('DARK_' + width);
   }
   await page.getByRole('button', { name: 'Разделы' }).click();
   await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('link', { name: 'Товары' }).click();

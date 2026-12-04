@@ -15,7 +15,8 @@ async function save(page, name) {
   if (screenshots) await page.screenshot({ path: join(screenshots, name), fullPage: true });
 }
 
-function upload(page, name, bytes) {
+async function upload(page, name, bytes) {
+  await page.getByLabel('Тип импорта').selectOption('FBS_INVENTORY');
   return page.locator('[data-library-file]').setInputFiles({
     name, mimeType: 'application/json', buffer: bytes,
   });

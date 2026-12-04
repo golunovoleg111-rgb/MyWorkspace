@@ -30,6 +30,7 @@ try {
   await page.getByText('Отчётов пока нет.', { exact: false }).waitFor();
   assert.match(await picker.getAttribute('accept'), /\.json/);
   const fbs = Buffer.from(JSON.stringify(inventory()));
+  await source.selectOption('FBS_INVENTORY');
   await picker.setInputFiles({ name: 'Учебный снимок.json', mimeType: 'application/json', buffer: fbs });
   await page.getByRole('button', { name: 'Учебный снимок.json' }).waitFor();
   assert.match(await card.textContent(), /ACCEPTED/);

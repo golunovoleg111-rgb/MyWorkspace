@@ -1,5 +1,4 @@
-import { createGoogleReader, loadGoogleIdentity } from '../web-edition/google-reader.js';
-import { beltaneeSession } from './beltanee-sheet.js';
+import { googleSession } from './google-session.js';
 
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -7,137 +6,105 @@ function element(tag, text) {
   return node;
 }
 
+const messages = {
+  NOT_CONFIGURED: 'Подключите закрытую книгу один раз, чтобы получать обновления.',
+  READING: 'Читаем таблицу…',
+  READ: 'Обновлено',
+  PARTIAL: 'Недостаточный охват. Проверенные данные доступны.',
+  STALE: 'Есть предыдущие данные. Новое чтение не удалось.',
+  UNAVAILABLE: 'Таблица недоступна.',
+};
+const issues = {
+  GOOGLE_SIGN_IN_REQUIRED: 'Войдите в Google снова.',
+  GOOGLE_PERMISSION_OR_QUOTA: 'Проверьте доступ Google к книге или ограничение квоты, затем войдите снова.',
+  GOOGLE_NOT_FOUND: 'Проверьте ссылку и доступ к книге.',
+  GOOGLE_QUOTA: 'Google ограничил частоту запросов. Повтор запланирован.',
+  GOOGLE_PROFILE_INCOMPLETE: 'Проверьте названия и наличие настроенных листов.',
+};
+
 export function googleProfile() {
   const panel = element('section');
-  panel.className = 'analytics-panel unified-panel';
+  panel.className = 'analytics-panel unified-panel connection-card';
   panel.append(element('h2', 'Google Sheets · профиль Beltanee'),
-    element('p', 'Подключите закрытую таблицу «4. Перечень товаров». Доступ проверяет Google. Снимок хранится в памяти вкладки.'));
-  const reader = createGoogleReader();
+    element('p', 'Сводная, ассортимент и история обновляются, пока приложение открыто и выполнен вход.'));
+  const status = element('p');
+  status.setAttribute('role', 'status');
+  const times = element('p');
+  const setup = element('details');
+  setup.append(element('summary', 'Настройка Google для администратора'),
+    element('p', 'Укажите веб-клиент для этого адреса и закрытую книгу. Доступ проверяет Google.'));
   const client = element('input');
   const resource = element('input');
   const profile = element('select');
+  const minutes = element('input');
+  minutes.type = 'number';
+  minutes.min = '2';
+  minutes.max = '60';
   profile.append(new Option('Beltanee · прямое чтение', 'beltanee'), new Option('Data Center · проверяемая схема', 'data-center'));
-  const status = element('p', 'Не настроено.');
-  status.setAttribute('role', 'status');
-  for (const [label, field] of [['OAuth Client ID', client], ['ID закрытой таблицы', resource], ['Схема источника', profile]]) {
+  const config = googleSession.current.profile;
+  client.value = config?.client ?? '';
+  resource.value = config?.resource ?? '';
+  profile.value = config?.profile ?? 'beltanee';
+  minutes.value = String(config?.minutes ?? 5);
+  for (const [label, field] of [['OAuth Client ID', client], ['Ссылка или ID закрытой таблицы', resource], ['Схема источника', profile], ['Интервал обновления, мин', minutes]]) {
     const wrapper = element('label', label);
     wrapper.append(field);
-    panel.append(wrapper);
+    setup.append(wrapper);
   }
-  let preferences;
-  try { preferences = JSON.parse(localStorage.getItem('mw.unified.google')); }
-  catch { /* The form remains available without saved preferences. */ }
-  client.value = preferences?.client ?? '';
-  resource.value = preferences?.resource ?? '';
-  profile.value = preferences?.profile === 'data-center' ? 'data-center' : 'beltanee';
-  let oauth;
-  let generation = 0;
-  let timer;
-  let expiryTimer;
-  let refreshing = false;
-  let lastResource;
-  let lastClient;
-  let lastProfile;
-  let nextRefreshAt = 0;
-
-  function publish(result) {
-    document.dispatchEvent(new Event('mw:beltanee-snapshot'));
-    const { snapshot, failure } = result;
-    status.textContent = failure === 'GOOGLE_SIGN_IN_REQUIRED'
-      ? `${result.status} · Войдите в Google для чтения.`
-      : failure ? `${result.status} · ${failure}`
-        : `Прочитано ${snapshot.readAt} · ${result.status}. Дата факта определяется отдельно.`;
-  }
-
-  function expire() {
-    clearInterval(timer);
-    clearTimeout(expiryTimer);
-    publish(beltaneeSession.requireSignIn());
-  }
-
-  async function refresh() {
-    if (!lastResource) return;
-    if (reader.status !== 'AUTHORIZED') { expire(); return; }
-    if (refreshing || Date.now() < nextRefreshAt) return;
-    const token = generation;
-    refreshing = true;
-    try {
-      const result = await beltaneeSession.refresh(reader, lastResource, lastProfile);
-      if (token !== generation) return;
-      if (result.failure === 'GOOGLE_QUOTA' || result.failure === 'GOOGLE_PERMISSION_OR_QUOTA') nextRefreshAt = Date.now() + 5 * 60_000;
-      publish(result);
-    } finally {
-      if (token === generation) refreshing = false;
-    }
-  }
-
-  function disconnect() {
-    generation++;
-    clearInterval(timer);
-    clearTimeout(expiryTimer);
-    lastResource = undefined;
-    lastClient = undefined;
-    nextRefreshAt = 0;
-    refreshing = false;
-    reader.disconnect(oauth);
-    beltaneeSession.clear();
-    document.dispatchEvent(new Event('mw:beltanee-snapshot'));
-    status.textContent = 'Локальный режим.';
-  }
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && lastResource && reader.status !== 'AUTHORIZED') expire();
-  });
-
-  const prepare = element('button', 'Подготовить подключение');
-  const connect = element('button', 'Войти и прочитать');
-  const reload = element('button', 'Обновить снимок');
-  const revoke = element('button', 'Выйти из профиля');
-  connect.disabled = true;
-  prepare.onclick = async () => {
-    try {
-      oauth = await loadGoogleIdentity();
-      connect.disabled = false;
-      status.textContent = 'Нажмите «Войти и прочитать», чтобы Google запросил доступ.';
-    } catch (error) { status.textContent = error.message; }
-  };
-  connect.onclick = async () => {
-    const selected = resource.value.trim();
-    const clientId = client.value.trim();
-    const selectedProfile = profile.value;
-    if (!/^[\w-]{8,200}$/.test(selected)) {
-      status.textContent = 'Введите ID закрытой таблицы.';
-      return;
-    }
-    disconnect();
-    const token = generation;
-    try {
-      await reader.connect(oauth, clientId, 'sheets');
-      if (token !== generation) return;
-      lastClient = clientId;
-      lastResource = selected;
-      lastProfile = selectedProfile;
-      try { localStorage.setItem('mw.unified.google', JSON.stringify({ client: clientId, resource: selected, profile: selectedProfile })); }
-      catch { /* Uses the current session when persistence is unavailable. */ }
-      expiryTimer = setTimeout(expire, Math.min(2147483647, Math.max(0, reader.expiresAt - Date.now())));
-      await refresh();
-      if (token !== generation) return;
-      timer = setInterval(() => {
-        if (document.visibilityState === 'visible') refresh();
-      }, 5 * 60_000);
-    } catch (error) {
-      if (token === generation) status.textContent = error.message;
-    }
-  };
-  reload.onclick = () => {
-    if (!lastClient || reader.status !== 'AUTHORIZED') expire();
-    else if (Date.now() < nextRefreshAt) status.textContent = 'Повторите после окончания паузы Google.';
-    else refresh();
-  };
-  revoke.onclick = disconnect;
+  const cloud = element('a', 'Открыть Google Cloud');
+  cloud.href = 'https://console.cloud.google.com/apis/credentials';
+  cloud.target = '_blank';
+  cloud.rel = 'noopener noreferrer';
+  const save = element('button', 'Сохранить параметры');
+  const connect = element('button', 'Войти через Google');
+  connect.className = 'primary-action';
+  const refresh = element('button', 'Обновить снимок');
+  const disconnect = element('button', 'Отключить');
   const actions = element('div');
   actions.className = 'web-actions';
-  actions.append(prepare, connect, reload, revoke);
-  panel.append(actions, status);
+  actions.append(connect, refresh, disconnect);
+  const warning = element('p');
+  warning.setAttribute('role', 'alert');
+
+  function render() {
+    const state = googleSession.current;
+    status.textContent = [messages[state.status], issues[state.failure] ?? (state.failure ? 'Проверьте состояние источника в диагностике.' : '')].filter(Boolean).join(' ');
+    const when = date => new Date(date).toLocaleString('ru-RU');
+    const parts = [];
+    if (state.snapshot) parts.push(`Чтение ${when(state.snapshot.readAt)}`, state.snapshot.observedAt ? `Дата факта ${when(state.snapshot.observedAt)}` : 'Дата факта неизвестна');
+    if (state.nextAt) parts.push(`Следующая попытка ${when(state.nextAt)}`);
+    times.textContent = parts.join(' · ');
+    connect.disabled = state.connecting || state.authorized;
+    refresh.disabled = !state.authorized;
+    disconnect.disabled = !state.authorized && !state.snapshot && !state.connecting;
+  }
+
+  save.onclick = () => {
+    warning.textContent = '';
+    try {
+      googleSession.configure({ client: client.value, resource: resource.value, profile: profile.value, minutes: minutes.value });
+      setup.open = false;
+      googleSession.prepare().catch(() => { warning.textContent = 'Не удалось загрузить вход Google. Попробуйте снова.'; });
+    } catch (error) { warning.textContent = error.message; }
+  };
+  connect.onclick = async () => {
+    warning.textContent = '';
+    if (!googleSession.current.profile) { setup.open = true; client.focus(); return; }
+    try {
+      if (!googleSession.current.prepared && !globalThis.google?.accounts?.oauth2) {
+        await googleSession.prepare();
+        warning.textContent = 'Вход подготовлен. Нажмите «Войти через Google» ещё раз.';
+        return;
+      }
+      if (!googleSession.current.prepared) await googleSession.prepare();
+      await googleSession.connect();
+    } catch { warning.textContent = 'Вход Google не завершён. Проверьте согласие и настройки веб-клиента.'; }
+  };
+  refresh.onclick = () => googleSession.refresh();
+  disconnect.onclick = () => googleSession.disconnect();
+  setup.append(save, cloud);
+  panel.append(status, times, actions, setup, warning);
+  document.addEventListener('mw:beltanee-snapshot', render);
+  render();
   return panel;
 }

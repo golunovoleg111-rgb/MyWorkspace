@@ -74,21 +74,8 @@ export function createBeltaneeSession(now = () => new Date()) {
         const fingerprint = await sha256(bytes);
         if (revision !== current) return this.current;
         readerForSnapshot = reader;
-        const previous = snapshot;
-        const partial = Object.values(datasets).some(item => item.faults.length)
-          || Boolean(model && Object.values(model).some(item => item.complete === false));
-        if (partial && model && previous?.resource === resource && previous.model?.account === model.account) {
-          for (const [name, next] of Object.entries(model)) {
-            const prior = previous.model[name];
-            if (next?.complete === false && prior?.complete) {
-              model[name] = { ...prior, retained: true, issues: next.issues, latestAsOf: next.asOf };
-            }
-          }
-        }
-        snapshot = { fingerprint, revision: current, resource, readAt: now().toISOString(),
-          observedAt: model?.assortment.asOf ?? null, datasets, model };
-        status = partial ? 'PARTIAL' : 'READ';
-
+        snapshot = { fingerprint, revision: current, readAt: now().toISOString(), observedAt: model?.assortment.asOf ?? null, datasets, model };
+        status = Object.values(datasets).some(item => item.faults.length) || (model && Object.values(model).some(item => item.complete === false)) ? 'PARTIAL' : 'READ';
       } catch (error) {
         if (revision !== current) return this.current;
         if (error.message === 'GOOGLE_SIGN_IN_REQUIRED') return this.requireSignIn();

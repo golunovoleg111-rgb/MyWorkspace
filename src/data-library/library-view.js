@@ -1,4 +1,3 @@
-import { detectSourceFile, sourceTitles } from './source-detection.js';
 import { createLocalRuns, createRunLibraryLifecycle } from '../web-edition/run-storage.js';
 import { WB_FBO_STOCK, WB_FBS_ORDERS } from '../web-edition/wb-reports.js';
 import { mountReportPreview } from './report-preview.js';
@@ -92,7 +91,6 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
         <div class="library-import">
           <label for="library-source-type">Тип импорта</label>
           <select id="library-source-type" data-library-source-type>
-            <option value="auto" selected>Распознать по содержимому</option>
             <option value="FBS_INVENTORY">FBS Scanner (.json)</option>
             <option value="PRODUCT_CATALOG">Номенклатура (.xlsx)</option>
             <option value="FBS_ZONE_STOCK">Остаток зоны Scanner (.xlsx)</option>
@@ -108,19 +106,10 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
               <option value="warehouse2">Склад №2</option>
             </select>
           </div>
-          <button type="button" class="primary-action" data-library-import disabled>Обновить данные</button>
-          <div class="library-drop" data-library-drop>Перетащите JSON или XLSX</div>
-          <div data-library-draft hidden></div>
+          <button type="button" class="primary-action" data-library-import disabled>Импортировать файл</button>
           <input type="file" accept=".json,application/json" hidden aria-label="Исходный файл отчёта" data-library-file>
         </div>
       </header>
-      <section class="library-panel source-guide" aria-label="Регламент обновления">
-        <h2>Что обновлять и когда</h2>
-        <dl><div><dt>Google</dt><dd>Сводная, ассортимент и история обновляются из подключённой книги.</dd></div>
-        <div><dt>Scanner</dt><dd>Для ячеек запускайте полный сбор заранее, когда нужен свежий снимок. Вечером для расчёта достаточно подтверждённых остатков двух рабочих зон.</dd></div>
-        <div><dt>WB New</dt><dd>Загрузите новый оригинал один раз перед вечерним расчётом, после сборки и подсорта.</dd></div>
-        <div><dt>WB FBS, FBO и каталог</dt><dd>Добавляйте при изменении источника или отсутствии нужных полей. Пригодную выгрузку повторно загружать не нужно.</dd></div></dl>
-      </section>
       <p class="library-local"><svg aria-hidden="true"><use href="#icon-folder"/></svg>
         <span><strong>Локальное хранилище</strong> Оригиналы и результаты проверок доступны в этом браузере. Очистка данных сайта удалит файлы.</span>
       </p>
@@ -413,7 +402,7 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
   function updateFileType() {
     zoneControl.hidden = sourceType.value !== FBS_ZONE_STOCK;
     if (zoneControl.hidden) zone.value = '';
-    picker.accept = sourceType.value === 'auto' ? '.json,.xlsx' : sourceType.value !== 'FBS_INVENTORY'
+    picker.accept = sourceType.value !== 'FBS_INVENTORY'
       ? '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       : '.json,application/json';
   }
@@ -428,65 +417,9 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     }
     picker.click();
   });
-  const draft = find('draft');
-  const drop = find('drop');
-  let fileRevision = 0;
-  async function prepare(file) {
-    if (!file || importing) return;
-    if (sourceType.value !== 'auto') { await importFile(file); return; }
-    const token = ++fileRevision;
-    draft.hidden = false;
-    draft.replaceChildren(node('p', 'Определяем тип файла…'));
-    let type;
-    try { type = await detectSourceFile(file); }
-    catch (error) {
-      if (token === fileRevision) draft.replaceChildren(node('p', showError(error, 'Не удалось прочитать файл.')));
-      return;
-    }
-    if (token !== fileRevision) return;
-    const types = node('select');
-    types.setAttribute('aria-label', 'Тип выбранного файла');
-    types.append(new Option('Укажите тип', ''), ...Object.entries(sourceTitles).map(([key, title]) => new Option(title, key)));
-    types.value = type ?? '';
-    const area = node('select');
-    area.setAttribute('aria-label', 'Зона выбранного файла');
-    area.append(new Option('Укажите рабочую зону', ''), new Option('Офис', 'office'), new Option('Склад №2', 'warehouse2'));
-    const account = node('input');
-    account.setAttribute('aria-label', 'Кабинет выбранного файла');
-    account.placeholder = 'Кабинет, если подтверждён';
-    const date = node('input');
-    date.type = 'datetime-local';
-    date.setAttribute('aria-label', 'Дата наблюдения файла МСК');
-    const details = node('details');
-    details.append(node('summary', 'Подтверждённый кабинет и дата наблюдения'), account, date,
-      node('p', 'Дата указывается по Москве. Без подтверждения оставьте поля пустыми.'));
-    const confirm = node('button', 'Проверить и сохранить');
-    confirm.className = 'primary-action';
-    const configure = () => { area.hidden = types.value !== FBS_ZONE_STOCK; confirm.disabled = !types.value || (!area.hidden && !area.value); };
-    types.onchange = area.onchange = configure;
-    confirm.onclick = async () => {
-      confirm.disabled = true;
-      const saved = await importFile(file, types.value, area.value, {
-        account: account.value.trim(), observedAt: date.value ? date.value + ':00+03:00' : null,
-      });
-      if (saved && token === fileRevision) { draft.hidden = true; draft.replaceChildren(); }
-      else configure();
-    };
-    draft.replaceChildren(node('strong', file.name), node('p', type ? 'Тип определён по структуре. Проверьте перед сохранением.' : 'Формат неоднозначен. Выберите тип для проверки.'), types, area, details, confirm);
-    configure();
-  }
-  picker.addEventListener('change', () => {
+  picker.addEventListener('change', async () => {
     const [file] = picker.files;
     picker.value = '';
-    prepare(file);
-  });
-  drop.addEventListener('dragover', event => { event.preventDefault(); });
-  drop.addEventListener('drop', event => {
-    event.preventDefault();
-    if (event.dataTransfer.files.length !== 1) { message(alert, 'Перетащите один отчёт за раз.'); return; }
-    prepare(event.dataTransfer.files[0]);
-  });
-  async function importFile(file, type = sourceType.value, area = zone.value, metadata = {}) {
     if (!file || importing) return;
     importing = true;
     importButton.disabled = true;
@@ -495,7 +428,7 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     message(alert, '');
     message(feedback, 'Проверяем файл и сохраняем оригинал…');
     try {
-      const { report, duplicate } = await registry.importFile(file, type, { zone: area, ...metadata });
+      const { report, duplicate } = await registry.importFile(file, sourceType.value, { zone: zone.value });
       if (loadFailed) {
         try {
           reports = await registry.list();
@@ -507,8 +440,6 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
       if (!reports.some(existing => existing.report_id === report.report_id)) reports.unshift(report);
       selectReport(report);
       message(feedback, duplicate ? 'Этот файл уже импортирован. Открыта существующая карточка.' : 'Оригинал сохранён и проверен.');
-      document.dispatchEvent(new Event('mw:source-change'));
-      return true;
     } catch (error) {
       message(feedback, '');
       message(alert, showError(error, 'Не удалось импортировать файл.'));
@@ -518,7 +449,7 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
       zone.disabled = false;
       importButton.disabled = false;
     }
-  }
+  });
 
   function resetPage() { page = 0; renderList(); }
   search.addEventListener('input', resetPage);
@@ -558,6 +489,5 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     importButton.disabled = false;
   });
   document.addEventListener('mw:scanner-import', refresh);
-  document.addEventListener('mw:source-change', refresh);
   refresh();
 }

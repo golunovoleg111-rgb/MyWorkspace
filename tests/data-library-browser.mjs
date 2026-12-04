@@ -29,12 +29,11 @@ async function library(page) {
     if (message.type() === 'error') errors.push(message.text());
   });
   await page.goto(url + '#library');
-  await page.getByRole('button', { name: 'Обновить данные' }).waitFor();
-  await waitFor(() => page.getByRole('button', { name: 'Обновить данные' }).isEnabled());
+  await page.getByRole('button', { name: 'Импортировать файл' }).waitFor();
+  await waitFor(() => page.getByRole('button', { name: 'Импортировать файл' }).isEnabled());
 }
 
-async function importFile(page, name, buffer) {
-  await page.getByLabel('Тип импорта').selectOption('FBS_INVENTORY');
+function importFile(page, name, buffer) {
   return page.locator('[data-library-file]').setInputFiles({ name, mimeType: 'application/json', buffer });
 }
 

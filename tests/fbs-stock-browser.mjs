@@ -48,7 +48,7 @@ try {
   await Promise.all([page.goto(url + '#library'), second.goto(url + '#library')]);
 
   await source.selectOption('FBS_ZONE_STOCK');
-  await page.getByRole('button', { name: 'Обновить данные' }).click();
+  await page.getByRole('button', { name: 'Импортировать файл' }).click();
   await alert.filter({ hasText: 'Перед импортом выберите рабочую зону' }).waitFor();
   await zone.selectOption('office');
 
@@ -81,7 +81,7 @@ try {
   await secondZone.selectOption('office');
   const race = stockWorkbook([scannerHeaders, scannerRow(701, 5)]);
   await Promise.all([upload(page, 'Учебная гонка.xlsx', race), upload(second, 'Учебная гонка.xlsx', race)]);
-  await Promise.all([page, second].map(tab => tab.getByRole('button', { name: 'Обновить данные' }).waitFor()));
+  await Promise.all([page, second].map(tab => tab.getByRole('button', { name: 'Импортировать файл' }).waitFor()));
   const outcomes = await Promise.all([page, second].map(async tab => {
     const locator = tab.locator('[data-library-error]:visible, [data-library-feedback]:visible').filter({
       hasText: /Конфликт назначения зоны|Оригинал сохранён и проверен/,

@@ -1,4 +1,4 @@
-import { BRIDGE_RELEASE, CHANNEL_VERSION, RAW_CHUNK, RAW_LIMIT, validCommand } from './channel.js';
+import { CHANNEL_VERSION, RAW_CHUNK, RAW_LIMIT, validCommand } from './channel.js';
 import { createCheckpointStore } from './checkpoint-store.js';
 import { validateFbsInventory } from './validate-fbs-inventory.js';
 import {
@@ -119,7 +119,7 @@ function progress(job) {
   ].join('\n');
 }
 
-async function run(fresh, grant) {
+async function run(fresh) {
   await locked(async () => {
     if (!config || !$('tabs').value) throw new Error('Укажите адрес и выберите вкладку Scanner.');
     const tabId = Number($('tabs').value);
@@ -136,7 +136,6 @@ async function run(fresh, grant) {
     }
     if (job.retry_not_before > Date.now()) throw new Error('Сайт попросил отложить повторный запрос.');
     if (!fresh && job.phase !== 'boxes') job.checkScopeOnResume = true;
-    if (grant && paired === grant) grant.jobId = job.id;
     pause = false;
     active = true;
     try {
@@ -246,7 +245,6 @@ function revokePair(notify = true) {
   paired = null;
   session = null;
   raw = null;
-  $('pair-auto').checked = false;
   $('pair-approve').disabled = $('pair-revoke').disabled = true;
   pairStatus.textContent = 'Сопряжение отключено.';
 }
@@ -257,7 +255,7 @@ $('pair-approve').onclick = () => {
     pairStatus.textContent = 'Настройте доступ и выберите вкладку Scanner.';
     return;
   }
-  paired = { origin: config.origin, scope: config.scope, tabId: Number($('tabs').value), auto: $('pair-auto').checked };
+  paired = { origin: config.origin, scope: config.scope, tabId: Number($('tabs').value) };
   $('pair-approve').disabled = true;
   pairStatus.textContent = 'Сопряжено с локальной MyWorkspace для выбранной организации.';
   channel.postMessage({ paired: true, session });
@@ -268,17 +266,8 @@ async function execute(message) {
     || paired.tabId !== Number($('tabs').value)) throw new Error('PAIR_REQUIRED');
   switch (message.action) {
     case 'STATUS': {
-      const grant = paired;
-      const record = await state('job');
-      if (paired !== grant) throw new Error('PAIR_CHANGED');
-      const job = record?.scope === grant.scope && record.origin === grant.origin ? record : null;
-      const checked = probe?.tabId === grant.tabId;
-      return { paired: true, version: BRIDGE_RELEASE, active, status: checked ? $('status').textContent : 'Нужна проверка подключения.',
-        checked, account: grant.scope, phase: job?.phase ?? null, done: job?.counts?.details ?? 0,
-        total: job?.snapshot?.selected_count ?? 0, requests: job?.requests ?? 0,
-        checkpoint: job?.checkpoint_at ?? null, errors: job?.snapshot?.errors?.length ?? 0,
-        readyJob: grant.auto && grant.jobId === job?.id && job?.snapshot?.status === 'completed' && job?.phase === 'done' ? job.id : null };
-
+      const job = await readJob();
+      return { paired: true, active, status: $('status').textContent, phase: job?.phase ?? null };
     }
     case 'PRECHECK':
       await precheck();
@@ -292,18 +281,15 @@ async function execute(message) {
     case 'FULL':
       if (active || !probe || probe.tabId !== paired.tabId) throw new Error('PRECHECK_REQUIRED');
       if (!window.confirm('Разрешить полный сбор для выбранной организации?')) throw new Error('USER_CANCELED');
-      const grant = paired;
-      handle(() => run(true, grant));
+      handle(() => run(true));
       return { requested: true };
     case 'PAUSE':
-    case 'CANCEL':
       pause = true;
       return { requested: true };
     case 'RESUME':
       if (active) throw new Error('ALREADY_RUNNING');
       if (!window.confirm('Возобновить сбор для выбранной организации?')) throw new Error('USER_CANCELED');
-      const grantResume = paired;
-      handle(() => run(false, grantResume));
+      handle(() => run(false));
       return { requested: true };
     case 'RAW_INFO': {
       if (active) throw new Error('PAUSE_BEFORE_TRANSFER');
@@ -315,10 +301,7 @@ async function execute(message) {
         ? probe?.evidence && limitedSnapshot(probe, probe.evidence, probe.pointAt, 'POINT_LIMITED')
         : job?.snapshot;
       if (!snapshot) throw new Error('NO_RAW');
-      if (message.jobId) {
-        if (limited || grant.auto !== true || grant.jobId !== message.jobId || job?.id !== message.jobId
-          || snapshot.status !== 'completed' || job.phase !== 'done' || paired !== grant) throw new Error('AUTO_TRANSFER_NOT_ALLOWED');
-      } else if (!window.confirm('Передать JSON текущего снимка в локальную MyWorkspace?')) throw new Error('USER_CANCELED');
+      if (!window.confirm('Передать JSON текущего снимка в локальную MyWorkspace?')) throw new Error('USER_CANCELED');
       if (snapshot.status === 'running') {
         snapshot.status = 'partial';
         snapshot.finished_at = job.checkpoint_at;

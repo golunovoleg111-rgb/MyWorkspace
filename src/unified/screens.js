@@ -1,5 +1,3 @@
-import { googleSession } from './google-session.js';
-import { selectSourceRevision } from '../data-library/source-selection.js';
 import { flagFields } from './data-center.js';
 import { beltaneeSession } from './beltanee-sheet.js';
 import { linkTo } from './routes.js';
@@ -98,24 +96,17 @@ function resultsTable(root, columns, rows, { query = '', search = true } = {}) {
 
 async function sourceScreen(root, route, type, draw, missing) {
   const reportList = await registry.list();
-  const requested = route.params.get('report');
-  const comparable = selectSourceRevision(reportList, { type, allowUndated: true });
-  const selected = requested ? reportList.find(report => report.report_id === requested && report.source_type === type
-    && report.validation_status === 'ACCEPTED') : comparable.entry;
-  const candidates = selected ? [selected] : [];
+  const candidates = reportList.filter(report => report.source_type === type && report.validation_status === 'ACCEPTED');
   if (!candidates.length) {
     root.append(panel('Подходящего источника пока нет', missing, 'library', 'Открыть библиотеку'));
     return;
   }
   const select = node('select');
   select.setAttribute('aria-label', 'Исходный файл');
-  select.hidden = true;
   select.append(...candidates.map(report => new Option(report.file_name, report.report_id)));
   const section = node('section', null, 'analytics-panel unified-panel');
   const data = node('div');
-  const detail = node('p', `${selected.file_name} · ${selected.as_of ?? 'Дата факта неизвестна'}`);
-  section.append(detail, data, link('История файлов в библиотеке', 'library'), select);
-  if (!requested && comparable.skipped) section.append(node('p', 'Более новая непроверенная ревизия не использована.'));
+  section.append(select, data);
   root.append(section);
   let revision = 0;
   select.value = candidates.some(report => report.report_id === route.params.get('report')) ? route.params.get('report') : '';
@@ -160,35 +151,6 @@ function googleStatus(section, state, asOf) {
   }
 }
 
-function historyPlot(rows) {
-  if (rows.length < 2) return node('p', 'Для графика нужны наблюдения за две даты. Доступные значения приведены в таблице.');
-  const chart = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  chart.setAttribute('viewBox', '0 0 640 190');
-  chart.setAttribute('class', 'history-plot');
-  chart.setAttribute('role', 'img');
-  chart.setAttribute('aria-label', 'Динамика проверенных наблюдений. Точные значения в таблице ниже.');
-  const time = rows.map(row => Date.parse(row.as_of));
-  const start = time[0];
-  const period = time.at(-1) - start;
-  const max = rows.reduce((greatest, row) => Math.max(greatest, row.quantity), 0);
-  const x = t => period ? 35 + (t - start) / period * 565 : 35;
-  const y = v => max ? 158 - v / max * 126 : 158;
-  const line = document.createElementNS(chart.namespaceURI, 'polyline');
-  line.setAttribute('points', rows.map((row, i) => `${x(time[i])},${y(row.quantity)}`).join(' '));
-  chart.append(line);
-  for (const [index, row] of rows.entries()) {
-    const dot = document.createElementNS(chart.namespaceURI, 'circle');
-    dot.setAttribute('cx', x(time[index]));
-    dot.setAttribute('cy', y(row.quantity));
-    dot.setAttribute('r', '4');
-    const label = document.createElementNS(chart.namespaceURI, 'title');
-    label.textContent = `${row.as_of}: ${row.quantity}`;
-    dot.append(label);
-    chart.append(dot);
-  }
-  return chart;
-}
-
 function bar(label, value, max, route, params) {
   const row = node('div', null, 'unified-chart-row');
   const title = route ? link(label, route, params) : node('span', label);
@@ -207,7 +169,7 @@ function drawFlags(section, state) {
   section.replaceChildren(node('h2', 'Проблемные позиции'));
   googleStatus(section, state, data.asOf);
   const counts = flagFields.map(([key, title]) => ({ key, title, count: data.rows.filter(row => row[key] === true).length }));
-  section.append(node('p', data.retained ? 'Показана предыдущая подтверждённая ревизия.' : data.complete ? 'Количество наблюдаемых позиций по флагам.' : 'Охват неполный. Показаны подтверждённые записи.'));
+  section.append(node('p', data.complete ? 'Количество наблюдаемых позиций по флагам.' : 'Охват неполный. Показаны подтверждённые записи.'));
   const scale = Math.max(...counts.map(row => row.count));
   for (const { key, title, count } of counts) section.append(bar(title, count, scale, 'assortment', { flag: key }));
 }
@@ -225,7 +187,6 @@ function drawDataCenter(content, route, state) {
   const data = model[key];
   const section = node('section', null, 'analytics-panel unified-panel');
   googleStatus(section, state, data.asOf);
-  if (data.retained) section.append(node('p', 'Показана последняя подтверждённая ревизия. Новая не прошла проверку.'));
   if (!data.complete) section.append(node('p', `Охват не подтверждён. Замечаний: ${data.issues.length}.`));
   if (id === 'trends') {
     const select = node('select');
@@ -236,9 +197,8 @@ function drawDataCenter(content, route, state) {
     const update = () => {
       chart.replaceChildren();
       const rows = data.rows.filter(row => row.metric === select.value).sort((a, b) => a.as_of.localeCompare(b.as_of));
-      const points = rows.slice(-31);
-      if (points.length) chart.append(node('p', `${points[0].as_of.slice(0, 10)} — ${points.at(-1).as_of.slice(0, 10)} · ${select.value}`));
-      chart.append(historyPlot(points));
+      const max = rows.reduce((greatest, row) => Math.max(greatest, row.quantity), 0);
+      for (const row of rows.slice(-31)) chart.append(bar(row.as_of, row.quantity, max));
     };
     section.append(select, chart);
     select.onchange = update;
@@ -274,15 +234,6 @@ function drawDataCenter(content, route, state) {
 
 async function home(root) {
   heading(root, 'Операционный обзор', 'Остатки, задачи и источники склада в одной рабочей области.');
-  const hero = node('section', null, 'workspace-hero');
-  const online = googleSession.current;
-  const headline = node('div');
-  headline.append(node('p', 'BELTANEE ANALYTICS'), node('h2', 'Рабочий день под контролем'),
-    node('p', online.authorized ? 'Источники Google обновляются в этой вкладке.' : 'Подключите данные, чтобы увидеть актуальные задачи и наблюдения.'));
-  const call = link(online.authorized ? 'Открыть решения' : 'Подключить Google', online.authorized ? 'decisions' : 'connections');
-  call.className = 'primary-action';
-  hero.append(headline, call);
-  root.append(hero);
   const kpis = node('div', null, 'unified-kpis');
   const metrics = [
     ['Рабочий остаток FBS', 'working_remaining', 'analytics'], ['Резерв', 'reserve_remaining', 'reserve'],
@@ -325,6 +276,7 @@ async function home(root) {
 const prerequisites = {
   finance: ['Финансовый источник недоступен', 'Для расчёта нужны проверенные фактические показатели и утверждённые правила.', 'quality', 'Проверить источники'],
   movements: ['Движения недоступны', 'Нужен подтверждённый журнал движений или заявок.', 'quality', 'Проверить источники'],
+  opportunities: ['Подбор недоступен', 'Нужны сопоставленные короба, вместимость и подтверждённые ограничения.', 'decisions', 'Открыть центр решений'],
   automation: ['Ручной режим', 'Утренний цикл 10:30 МСК и вечерний цикл 18:30 МСК запускает оператор.', 'evening', 'Открыть вечерний расчёт'],
   access: ['Локальный профиль', 'Рабочие данные доступны в этом профиле браузера. Общей записи и индивидуальных прав пока нет.', 'connections', 'Проверить подключения'],
 };
@@ -335,14 +287,11 @@ export async function mountScreen(root, route, settings) {
     const refresh = () => { if (!root.hidden) home(root); };
     document.addEventListener('mw:beltanee-snapshot', refresh);
     document.addEventListener('mw:scanner-import', refresh);
-    document.addEventListener('mw:source-change', refresh);
     return () => home(root);
   }
   if (id === 'library') {
     const { mountDataLibrary } = await import('../data-library/library-view.js');
-    mountDataLibrary(root, registry);
-    const { sharedLibraryPanel } = await import('./shared-library-view.js');
-    root.append(sharedLibraryPanel());
+    mountDataLibrary(root);
     return;
   }
   if (id === 'calculator') {
@@ -358,33 +307,28 @@ export async function mountScreen(root, route, settings) {
     const { mountPlanning } = await import('./planning-view.js');
     return mountPlanning(root, id);
   }
-  if (id === 'analytics' || id === 'opportunities' || id === 'decisions' || id === 'evening' || id === 'settings' || id === 'connections') {
+  if (id === 'analytics' || id === 'decisions' || id === 'evening' || id === 'settings' || id === 'connections') {
     const { mountOperations, mountControl, mountWebSettings } = await import('../web-edition/web-view.js');
     if (id === 'evening') return mountControl(root);
     if (id === 'settings') return mountWebSettings(root, 'rules');
     if (id === 'connections') {
       const { googleProfile } = await import('./google-profile-view.js');
       const { scannerChannelPanel } = await import('./scanner-channel-view.js');
-      heading(root, route.title, 'Настройте источники один раз. Файлы и даты проверки можно открыть из библиотеки.');
-      const grid = node('div', null, 'connection-grid');
-      const library = panel('Библиотека отчётов', 'Загрузите WB New перед вечерним расчётом. Номенклатуру и другие отчёты обновляйте по необходимости.', 'library', 'Открыть библиотеку');
-      library.classList.add('connection-card');
-      grid.append(googleProfile(), scannerChannelPanel(), library);
-      root.append(grid);
+      mountWebSettings(root, 'connections');
+      root.insertBefore(scannerChannelPanel(), root.children[1]);
+      root.insertBefore(googleProfile(), root.children[1]);
       return;
     }
-    if (id === 'decisions' || id === 'opportunities') {
-      heading(root, route.title, 'Кандидаты на пополнение из проверенных наблюдений.');
+    if (id === 'decisions') {
+      heading(root, route.title, 'Диагностика по выбранным наблюдениям склада и WB.');
       const { replenishmentPanel } = await import('./planning-view.js');
       const refreshPlan = await replenishmentPanel(root);
-      return refreshPlan;
+      const refreshOperations = mountOperations(root);
+      return () => { refreshPlan(); refreshOperations(); };
     }
     const { mountFbsAnalytics } = await import('../fbs-snapshot/analytics-view.js');
-    const refresh = mountFbsAnalytics(root, registry);
-    const diagnostics = node('details', null, 'unified-panel');
-    diagnostics.append(node('summary', 'Расширенная сверка отчётов'));
-    root.append(diagnostics);
-    const refreshOperations = mountOperations(diagnostics);
+    const refresh = mountFbsAnalytics(root);
+    const refreshOperations = mountOperations(root);
     return () => { refresh(); refreshOperations(); };
   }
   if (id === 'appearance') {

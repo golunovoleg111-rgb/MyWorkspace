@@ -149,3 +149,4 @@
 .unified-chart-row .analytics-link { margin: 0; }
 .unified-chart-track { height: 10px; background: var(--accent-surface); border-radius: 6px; overflow: hidden; }
 .unified-chart-track > span { display: block; height: 100%; background: var(--accent); }
+.web-actions[hidden] { display: none; }

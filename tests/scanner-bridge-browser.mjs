@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,5 +20,16 @@ try {
   await page.goto(worker.url().replace(/open\.js$/, 'bridge.html'));
   await page.getByRole('heading', { name: 'Scanner Bridge' }).waitFor({ timeout: 5000 });
   await page.getByText('LIVE_PENDING', { exact: false }).waitFor();
+  if (process.env.MW_PREVIEW_URL) {
+    const extensionId = new URL(worker.url()).hostname;
+    const workspace = await browser.newPage();
+    await workspace.goto(process.env.MW_PREVIEW_URL + '#connections');
+    await workspace.getByLabel('ID установленного Scanner Bridge').fill(extensionId);
+    await workspace.getByRole('button', { name: 'Запросить сопряжение' }).click();
+    await page.getByText('Запрос от 127.0.0.1:4173/MyWorkspace/.', { exact: false }).waitFor();
+    assert.equal(await workspace.getByRole('button', { name: 'FULL', exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Разорвать сопряжение' }).click();
+    await workspace.getByText('Связь закрыта.', { exact: false }).waitFor();
+  }
   console.log('Scanner Bridge loads as an unpacked MV3 extension in Chromium.');
 } finally { await browser.close(); }

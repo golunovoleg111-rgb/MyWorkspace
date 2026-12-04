@@ -654,5 +654,7 @@ export function mountWebSettings(root, screen) {
     states.textContent = 'Локальный пакет проверен. Складские данные не изменены.';
   });
   google.append(labeled('Проверить локальный пакет', bundle));
-  root.append(google);
+  const advanced = el('details', null, 'analytics-panel web-operation');
+  advanced.append(el('summary', 'Дополнительная диагностика Google и Drive'), google);
+  root.append(advanced);
 }

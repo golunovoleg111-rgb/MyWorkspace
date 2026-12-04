@@ -16,7 +16,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node tests/stock-calculator.mjs
-      - run: node --test tests/data-library.mjs tests/fbs-snapshot.mjs tests/product-catalog.mjs tests/fbs-stock.mjs tests/web-edition.mjs tests/web-stabilization.mjs tests/unified-routes.mjs
+      - run: node --test tests/data-library.mjs tests/fbs-snapshot.mjs tests/product-catalog.mjs tests/fbs-stock.mjs tests/web-edition.mjs tests/web-stabilization.mjs tests/unified-routes.mjs tests/web-completion.mjs
       - run: pnpm build
       - run: node scripts/build-scanner-bridge.mjs
       - run: unzip -t dist-extension/Scanner-Bridge.zip
+      - run: npm install --prefix "$RUNNER_TEMP/myworkspace-browser" --no-audit --no-fund --no-package-lock playwright@1.58.2
+      - run: node "$RUNNER_TEMP/myworkspace-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - run: NODE_PATH="$RUNNER_TEMP/myworkspace-browser/node_modules" MW_TEST_MV3=1 node scripts/test-web-browser.mjs

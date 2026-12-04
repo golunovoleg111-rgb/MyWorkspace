@@ -139,3 +139,13 @@
     .unified-table tr { break-inside: avoid; }
   }
 }
+.unified-chart-row {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(3rem, 1fr) minmax(2.5rem, auto);
+  align-items: center;
+  gap: 12px;
+  margin-block: 10px;
+}
+.unified-chart-row .analytics-link { margin: 0; }
+.unified-chart-track { height: 10px; background: var(--accent-surface); border-radius: 6px; overflow: hidden; }
+.unified-chart-track > span { display: block; height: 100%; background: var(--accent); }

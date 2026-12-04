@@ -42,6 +42,8 @@ try {
   const firstProduct = page.locator('#products tbody a').first();
   const sku = await firstProduct.textContent();
   await firstProduct.click();
+  await page.waitForURL(/#product\?sku=/);
+  await page.locator('#product tbody').getByRole('link').first().waitFor({ state: 'detached' });
   await page.locator('#product tbody').getByText(sku, { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Поиск', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Поисковый запрос' }).fill(sku);
@@ -51,7 +53,7 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 0);
 
   await page.goto(url + '#converter');
-  await page.getByLabel('Сборочный XLSX').setInputFiles({
+  await page.getByLabel('Сборочный XLS / XLSX').setInputFiles({
     name: 'picking-synthetic.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer: Buffer.from(workbook([{ name: 'Сборка', rows: [
       ['', '', 'Бренд', 'Наименование', 'Размер', 'Цвет', 'Артикул продавца'],
@@ -63,6 +65,11 @@ try {
   await page.getByLabel('Разбивка сборочного листа').selectOption('BeltaneMan');
   await page.locator('.unified-picking-print').getByText('TEST-2', { exact: true }).waitFor();
   assert.equal(await page.locator('.unified-picking-print tbody tr').count(), 1);
+  const clicking = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Скачать PDF A4' }).click();
+  const printed = await clicking;
+  const direct = (await import('node:fs/promises')).readFile(await printed.path());
+  assert.equal((await direct).subarray(0, 5).toString(), '%PDF-');
   const pdf = await page.pdf({ preferCSSPageSize: true });
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.match(pdf.toString('latin1'), /\/Count 1\b/);

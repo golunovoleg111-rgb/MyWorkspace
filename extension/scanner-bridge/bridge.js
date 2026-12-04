@@ -1,3 +1,4 @@
+import { CHANNEL_VERSION, RAW_CHUNK, RAW_LIMIT, validCommand } from './channel.js';
 import { createCheckpointStore } from './checkpoint-store.js';
 import { validateFbsInventory } from './validate-fbs-inventory.js';
 import {
@@ -21,6 +22,7 @@ const timestamp = () => new Date().toISOString();
 if (config) for (const [key, value] of Object.entries(config)) form.elements[key].value = value;
 
 async function refreshTabs() {
+  revokePair();
   clearProbe();
   $('tabs').replaceChildren();
   if (!config) return;
@@ -35,6 +37,7 @@ async function refreshTabs() {
 form.addEventListener('submit', event => {
   event.preventDefault();
   handle(async () => {
+    revokePair();
     if (active) throw new Error('Остановите сбор перед изменением настроек.');
     const data = Object.fromEntries(new FormData(form));
     const origin = scannerOrigin(data.origin);
@@ -172,8 +175,8 @@ function clearProbe() {
   $('point-qr').disabled = $('point').disabled = $('limited').disabled = true;
 }
 
-$('tabs').onchange = clearProbe;
-$('precheck').onclick = () => handle(() => locked(async () => {
+$('tabs').onchange = () => { revokePair(); clearProbe(); };
+const precheck = () => locked(async () => {
   clearProbe();
   const tabId = Number($('tabs').value);
   if (!config || !tabId) throw new Error('Укажите адрес и выберите вкладку Scanner.');
@@ -188,16 +191,19 @@ $('precheck').onclick = () => handle(() => locked(async () => {
   $('point-qr').disabled = $('point').disabled = !relevant.length;
   $('limited').disabled = false;
   $('status').textContent = `PRECHECK · авторизация подтверждена на момент чтения · форма ${inspected.envelope} · ${inspected.boxes.length} ячеек · зоны ${inspected.zones.join(', ')} · ${probe.checkedAt}`;
-}));
-$('point').onclick = () => handle(() => locked(async () => {
+});
+const point = () => locked(async () => {
   if (!probe || probe.tabId !== Number($('tabs').value)) throw new Error('Повторите PRECHECK.');
   probe.evidence = await inspectPoint((kind, qr) => request(probe.tabId, kind, qr),
     probe, config.scope, $('point-qr').value, $('with-hint').checked, timestamp);
+  probe.pointAt = timestamp();
   $('status').textContent = `POINT · LIMITED · одна ячейка из ${probe.boxes.length} · подсказок ${probe.evidence.replenishment.length}`;
-}));
+});
+$('precheck').onclick = () => handle(precheck);
+$('point').onclick = () => handle(point);
 $('limited').onclick = () => handle(async () => {
   if (!probe) return;
-  saveJson(limitedSnapshot(probe, probe.evidence, timestamp(), probe.evidence ? 'POINT_LIMITED' : 'SUMMARY_LIMITED'),
+  saveJson(limitedSnapshot(probe, probe.evidence, probe.pointAt ?? probe.checkedAt, probe.evidence ? 'POINT_LIMITED' : 'SUMMARY_LIMITED'),
     probe.evidence ? 'scanner-point-limited.json' : 'scanner-summary-limited.json');
 });
 $('reset').onclick = () => handle(() => locked(async () => {
@@ -228,5 +234,116 @@ function saveJson(snapshot, filename) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+const channel = chrome.runtime.connect({ name: 'mw-scanner-internal' });
+let paired = null;
+let session;
+let raw = null;
+const pairStatus = $('pair-status');
+
+function revokePair(notify = true) {
+  if (session && notify) channel.postMessage({ disconnect: true, session });
+  paired = null;
+  session = null;
+  raw = null;
+  $('pair-approve').disabled = $('pair-revoke').disabled = true;
+  pairStatus.textContent = 'Сопряжение отключено.';
+}
+
+$('pair-revoke').onclick = () => revokePair();
+$('pair-approve').onclick = () => {
+  if (!config || !$('tabs').value) {
+    pairStatus.textContent = 'Настройте доступ и выберите вкладку Scanner.';
+    return;
+  }
+  paired = { origin: config.origin, scope: config.scope, tabId: Number($('tabs').value) };
+  $('pair-approve').disabled = true;
+  pairStatus.textContent = 'Сопряжено с локальной MyWorkspace для выбранной организации.';
+  channel.postMessage({ paired: true, session });
+};
+
+async function execute(message) {
+  if (!paired || paired.scope !== config?.scope || paired.origin !== config?.origin
+    || paired.tabId !== Number($('tabs').value)) throw new Error('PAIR_REQUIRED');
+  switch (message.action) {
+    case 'STATUS': {
+      const job = await readJob();
+      return { paired: true, active, status: $('status').textContent, phase: job?.phase ?? null };
+    }
+    case 'PRECHECK':
+      await precheck();
+      return { count: probe.boxes.length, status: $('status').textContent };
+    case 'POINT': {
+      if (![...$('point-qr').options].some(item => item.value === message.qr)) throw new Error('POINT_NOT_IN_SCOPE');
+      $('point-qr').value = message.qr;
+      await point();
+      return { status: $('status').textContent };
+    }
+    case 'FULL':
+      if (active || !probe || probe.tabId !== paired.tabId) throw new Error('PRECHECK_REQUIRED');
+      if (!window.confirm('Разрешить полный сбор для выбранной организации?')) throw new Error('USER_CANCELED');
+      handle(() => run(true));
+      return { requested: true };
+    case 'PAUSE':
+      pause = true;
+      return { requested: true };
+    case 'RESUME':
+      if (active) throw new Error('ALREADY_RUNNING');
+      if (!window.confirm('Возобновить сбор для выбранной организации?')) throw new Error('USER_CANCELED');
+      handle(() => run(false));
+      return { requested: true };
+    case 'RAW_INFO': {
+      if (active) throw new Error('PAUSE_BEFORE_TRANSFER');
+      const grant = paired;
+      const job = message.limited === true ? null : await readJob();
+      if (job && (job.scope !== grant.scope || job.origin !== grant.origin)) throw new Error('RAW_SCOPE_MISMATCH');
+      const limited = message.limited === true;
+      const snapshot = limited
+        ? probe?.evidence && limitedSnapshot(probe, probe.evidence, probe.pointAt, 'POINT_LIMITED')
+        : job?.snapshot;
+      if (!snapshot) throw new Error('NO_RAW');
+      if (!window.confirm('Передать JSON текущего снимка в локальную MyWorkspace?')) throw new Error('USER_CANCELED');
+      if (snapshot.status === 'running') {
+        snapshot.status = 'partial';
+        snapshot.finished_at = job.checkpoint_at;
+      }
+      const bytes = new TextEncoder().encode(JSON.stringify(snapshot));
+      if (!bytes.length || bytes.length > RAW_LIMIT) throw new Error('RAW_LIMIT');
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      if (paired !== grant) throw new Error('PAIR_CHANGED');
+      const sha256 = [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
+      raw = { bytes, sha256, id: crypto.randomUUID(), limited };
+      return { id: raw.id, size: bytes.length, sha256, limited, scope: paired.scope };
+    }
+    case 'RAW_CHUNK': {
+      if (!raw || message.transfer !== raw.id || !Number.isSafeInteger(message.offset)
+        || message.offset % RAW_CHUNK || message.offset < 0 || message.offset >= raw.bytes.length) throw new Error('INVALID_RAW_OFFSET');
+      const chunk = raw.bytes.subarray(message.offset, message.offset + RAW_CHUNK);
+      return { offset: message.offset, bytes: [...chunk] };
+    }
+    case 'RAW_DONE':
+      if (!raw || message.transfer !== raw.id) throw new Error('INVALID_RAW_TRANSFER');
+      raw = null;
+      return { released: true };
+    default: throw new Error('INVALID_ACTION');
+  }
+}
+
+channel.onDisconnect.addListener(() => revokePair(false));
+channel.onMessage.addListener(async message => {
+  if (message?.revoke) { revokePair(false); return; }
+  if (message?.pair) {
+    revokePair(false);
+    session = message.session;
+    $('pair-approve').disabled = $('pair-revoke').disabled = false;
+    pairStatus.textContent = 'Запрос от 127.0.0.1:4173/MyWorkspace/. Проверьте вкладку и организацию.';
+    return;
+  }
+  if (!validCommand(message) || message.session !== session) return;
+  try {
+    channel.postMessage({ version: CHANNEL_VERSION, id: message.id, session: message.session, data: await execute(message) });
+  } catch (error) {
+    channel.postMessage({ version: CHANNEL_VERSION, id: message.id, session: message.session, error: explain(error) });
+  }
+});
 await refreshTabs();
 progress(await readJob());

@@ -20,6 +20,7 @@ export function createGoogleReader({ fetcher = globalThis.fetch, now = Date.now 
     if (!response.ok) throw new Error('GOOGLE_READ_ERROR');
     const payload = await response.json();
     if (active !== session) throw new Error('GOOGLE_SESSION_CHANGED');
+    if (expires <= now()) { clear(); throw new Error('GOOGLE_SIGN_IN_REQUIRED'); }
     return payload;
   }
 
@@ -30,6 +31,7 @@ export function createGoogleReader({ fetcher = globalThis.fetch, now = Date.now 
   };
 
   return {
+    get expiresAt() { return expires; },
     get status() { return token && expires > now() ? 'AUTHORIZED' : 'DISCONNECTED'; },
     connect(oauth, clientId, resource) {
       if (!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(clientId) || !oauth?.initTokenClient) {

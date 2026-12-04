@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 
 const output = new URL('../dist-extension/scanner-bridge/', import.meta.url);
 const extension = new URL('../extension/scanner-bridge/', import.meta.url);
-const parts = ['bridge.css', 'bridge.html', 'bridge.js', 'checkpoint-store.js', 'engine.js', 'manifest.json', 'open.js'];
+const parts = ['bridge.css', 'bridge.html', 'bridge.js', 'checkpoint-store.js', 'channel.js', 'engine.js', 'manifest.json', 'open.js'];
 await mkdir(output, { recursive: true });
 const inputs = parts.map(name => [name, new URL(name, extension)]);
 inputs.push(['validate-fbs-inventory.js', new URL('../src/data-library/validate-fbs-inventory.js', import.meta.url)]);

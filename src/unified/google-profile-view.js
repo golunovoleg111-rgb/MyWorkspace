@@ -15,9 +15,11 @@ export function googleProfile() {
   const reader = createGoogleReader();
   const client = element('input');
   const resource = element('input');
+  const profile = element('select');
+  profile.append(new Option('Beltanee · прямое чтение', 'beltanee'), new Option('Data Center · проверяемая схема', 'data-center'));
   const status = element('p', 'Не настроено.');
   status.setAttribute('role', 'status');
-  for (const [label, field] of [['OAuth Client ID', client], ['ID закрытой таблицы', resource]]) {
+  for (const [label, field] of [['OAuth Client ID', client], ['ID закрытой таблицы', resource], ['Схема источника', profile]]) {
     const wrapper = element('label', label);
     wrapper.append(field);
     panel.append(wrapper);
@@ -27,36 +29,65 @@ export function googleProfile() {
   catch { /* The form remains available without saved preferences. */ }
   client.value = preferences?.client ?? '';
   resource.value = preferences?.resource ?? '';
+  profile.value = preferences?.profile === 'data-center' ? 'data-center' : 'beltanee';
   let oauth;
   let generation = 0;
   let timer;
+  let expiryTimer;
+  let refreshing = false;
   let lastResource;
   let lastClient;
+  let lastProfile;
   let nextRefreshAt = 0;
 
-  async function refresh() {
-    if (!lastResource || reader.status !== 'AUTHORIZED' || Date.now() < nextRefreshAt) return;
-    const token = generation;
-    const result = await beltaneeSession.refresh(reader, lastResource);
-    if (token !== generation) return;
-    const { snapshot, failure } = result;
-    if (failure === 'GOOGLE_QUOTA' || failure === 'GOOGLE_PERMISSION_OR_QUOTA') nextRefreshAt = Date.now() + 5 * 60_000;
+  function publish(result) {
     document.dispatchEvent(new Event('mw:beltanee-snapshot'));
-    status.textContent = failure ? `${result.status} · ${failure}` :
-      `Прочитано ${snapshot.readAt} · ${result.status}. Дата факта определяется отдельно.`;
+    const { snapshot, failure } = result;
+    status.textContent = failure === 'GOOGLE_SIGN_IN_REQUIRED'
+      ? `${result.status} · Войдите в Google для чтения.`
+      : failure ? `${result.status} · ${failure}`
+        : `Прочитано ${snapshot.readAt} · ${result.status}. Дата факта определяется отдельно.`;
+  }
+
+  function expire() {
+    clearInterval(timer);
+    clearTimeout(expiryTimer);
+    publish(beltaneeSession.requireSignIn());
+  }
+
+  async function refresh() {
+    if (!lastResource) return;
+    if (reader.status !== 'AUTHORIZED') { expire(); return; }
+    if (refreshing || Date.now() < nextRefreshAt) return;
+    const token = generation;
+    refreshing = true;
+    try {
+      const result = await beltaneeSession.refresh(reader, lastResource, lastProfile);
+      if (token !== generation) return;
+      if (result.failure === 'GOOGLE_QUOTA' || result.failure === 'GOOGLE_PERMISSION_OR_QUOTA') nextRefreshAt = Date.now() + 5 * 60_000;
+      publish(result);
+    } finally {
+      if (token === generation) refreshing = false;
+    }
   }
 
   function disconnect() {
     generation++;
     clearInterval(timer);
+    clearTimeout(expiryTimer);
     lastResource = undefined;
     lastClient = undefined;
     nextRefreshAt = 0;
+    refreshing = false;
     reader.disconnect(oauth);
     beltaneeSession.clear();
     document.dispatchEvent(new Event('mw:beltanee-snapshot'));
     status.textContent = 'Локальный режим.';
   }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && lastResource && reader.status !== 'AUTHORIZED') expire();
+  });
 
   const prepare = element('button', 'Подготовить подключение');
   const connect = element('button', 'Войти и прочитать');
@@ -73,6 +104,7 @@ export function googleProfile() {
   connect.onclick = async () => {
     const selected = resource.value.trim();
     const clientId = client.value.trim();
+    const selectedProfile = profile.value;
     if (!/^[\w-]{8,200}$/.test(selected)) {
       status.textContent = 'Введите ID закрытой таблицы.';
       return;
@@ -84,8 +116,10 @@ export function googleProfile() {
       if (token !== generation) return;
       lastClient = clientId;
       lastResource = selected;
-      try { localStorage.setItem('mw.unified.google', JSON.stringify({ client: clientId, resource: selected })); }
+      lastProfile = selectedProfile;
+      try { localStorage.setItem('mw.unified.google', JSON.stringify({ client: clientId, resource: selected, profile: selectedProfile })); }
       catch { /* Uses the current session when persistence is unavailable. */ }
+      expiryTimer = setTimeout(expire, Math.min(2147483647, Math.max(0, reader.expiresAt - Date.now())));
       await refresh();
       if (token !== generation) return;
       timer = setInterval(() => {
@@ -96,7 +130,7 @@ export function googleProfile() {
     }
   };
   reload.onclick = () => {
-    if (!lastClient || reader.status !== 'AUTHORIZED') status.textContent = 'Войдите в Google для чтения.';
+    if (!lastClient || reader.status !== 'AUTHORIZED') expire();
     else if (Date.now() < nextRefreshAt) status.textContent = 'Повторите после окончания паузы Google.';
     else refresh();
   };

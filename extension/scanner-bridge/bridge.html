@@ -5,6 +5,12 @@
 <main>
 <h1>Scanner Bridge</h1>
 <p>Откройте Scanner в отдельной авторизованной вкладке. Передайте снимок в MyWorkspace через скачивание и импорт JSON.</p>
+<section>
+<h2>Сопряжение с локальной MyWorkspace</h2>
+<p id="pair-status" role="status">Ожидаем запрос с локальной MyWorkspace.</p>
+<button id="pair-approve" type="button" disabled>Подтвердить сопряжение для выбранной организации</button>
+<button id="pair-revoke" type="button" disabled>Разорвать сопряжение</button>
+</section>
 <form id="settings">
 <label>Разрешённый HTTPS origin <input name="origin" type="url" required placeholder="https://scanner.example"></label>
 <label>Префикс QR организации <input name="scope" required placeholder="STORAGE:ACCOUNT:"></label>

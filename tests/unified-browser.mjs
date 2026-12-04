@@ -83,7 +83,7 @@ try {
   };
   for (const [route, name] of [
     ['home', 'HOME'], ['analytics', 'ANALYTICS'], ['product', 'PRODUCT'],
-    ['decisions', 'DECISIONS'], ['supply-demand', 'SUPPLY'], ['calculator', 'CALCULATOR'], ['library', 'DATA'],
+    ['decisions', 'DECISIONS'], ['settings', 'SETTINGS'], ['control', 'EVENING'], ['supply-demand', 'SUPPLY'], ['calculator', 'CALCULATOR'], ['library', 'DATA'],
   ]) {
     await page.goto(url + '#' + route);
     await page.locator('#' + route + ' h1').waitFor();

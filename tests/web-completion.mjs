@@ -70,13 +70,14 @@ test('Data Center keeps dates, zero, leading zeroes, flags, discrepancies and in
   changed.valueRanges[1].values[1][5] = '';
   const partial = await read(changed);
   assert.equal(partial.status, 'PARTIAL');
-  assert.equal(partial.snapshot.model.boxes.complete, false);
-  assert.equal(partial.snapshot.model.assortment.rows[0].packing, null);
+  assert.equal(partial.snapshot.model.boxes.retained, true);
+  assert.equal(partial.snapshot.model.assortment.retained, true);
+  assert.equal(partial.snapshot.datasets.assortment.rows[1][5], null);
   assert.equal(partial.snapshot.model.history.complete, true);
 
   const truncated = centerFixture();
   truncated.valueRanges[2].values.pop();
-  assert.equal((await read(truncated)).snapshot.model.boxes.complete, false);
+  assert.equal((await read(truncated)).snapshot.model.boxes.retained, true);
   let deliver;
   const late = session.refresh({ readSheets: () => new Promise(resolve => { deliver = resolve; }) }, RESOURCE, 'data-center');
   session.clear();

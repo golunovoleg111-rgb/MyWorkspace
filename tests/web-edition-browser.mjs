@@ -49,6 +49,7 @@ try {
   });
   await page.getByRole('button', { name: 'scanner-synthetic.json', exact: true }).waitFor();
   await page.goto(url + '#analytics');
+  await page.getByText('Расширенная сверка отчётов', { exact: true }).click();
   async function select(label, name, section = '#analytics') {
     const field = page.locator(section).getByLabel(label, { exact: true });
     const target = field.locator('option').filter({ hasText: name });
@@ -73,6 +74,9 @@ try {
 
   await page.goto(url + '#control');
   const host = page.locator('#control');
+  await host.getByText('Уточнить источники и отсечки', { exact: true }).click();
+  await host.getByText('Дополнительные отчёты для сверки', { exact: true }).click();
+  await host.getByText('Кабинет, шаблон и правила WB', { exact: true }).click();
   const utc = new Date(Date.now() + 180 * 60_000 - 3 * 60_000).toISOString().slice(0, 16);
   for (const [name, [, label]] of Object.entries(names)) {
     const field = await select(label, `${name}.xlsx`, '#control');

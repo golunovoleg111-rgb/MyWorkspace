@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
+import { bridgeInventory } from './web-edition-fixture.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const path = resolve('dist-extension/scanner-bridge');
@@ -28,6 +29,31 @@ try {
     assert.equal(await workspace.getByRole('button', { name: 'Полный сбор', exact: true }).count(), 0);
     await page.getByRole('button', { name: 'Разорвать сопряжение' }).click();
     await workspace.getByText('Связь закрыта.', { exact: false }).waitFor();
+    await workspace.close();
+    const origin = 'https://fbswb.tiovskiy.ru';
+    const inventory = { ...bridgeInventory(), finished_at: '2026-03-01T10:10:00Z' };
+    await page.evaluate(async ({ origin, inventory }) => {
+      const moduleUrl = chrome.runtime.getURL('checkpoint-store.js');
+      const { createCheckpointStore } = await import(moduleUrl);
+      const store = createCheckpointStore(indexedDB, IDBKeyRange);
+      const scope = 'STORAGE:1:';
+      await store.state('config', { origin, scope, envelope: 'array' });
+      await store.saveJob({ id: 'synthetic-completed', scope, origin, phase: 'done', snapshot: inventory });
+    }, { origin, inventory });
+    await page.reload();
+    await page.locator('#progress').filter({ hasText: 'Статус completed' }).waitFor();
+    await page.getByLabel('Авторизованная вкладка').evaluate(select => select.append(new Option('Синтетический кабинет', '701')));
+    for (const expected of ['Оригинал сохранён', 'Этот оригинал уже сохранён']) {
+      const opening = browser.waitForEvent('page');
+      await page.getByRole('button', { name: 'Открыть MyWorkspace и подключить Scanner' }).click();
+      const receiver = await opening;
+      await page.getByText('Запрос от 127.0.0.1:4173/MyWorkspace/.', { exact: false }).waitFor();
+      await page.getByLabel('Разрешить автоматический приём завершённого снимка', { exact: false }).check();
+      await page.getByRole('button', { name: 'Подтвердить сопряжение для выбранной организации' }).click();
+      await receiver.getByRole('status').filter({ hasText: expected }).waitFor();
+      await receiver.close();
+    }
+
   }
-  console.log('Scanner Bridge loads as an unpacked MV3 extension in Chromium.');
+  console.log('Scanner Bridge MV3: trusted initiation and confirmation, queued RAW delivery and deduplication.');
 } finally { await browser.close(); }

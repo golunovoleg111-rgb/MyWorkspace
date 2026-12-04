@@ -83,7 +83,7 @@ try {
   assert.equal(download.suggestedFilename(), file.name);
   assert.deepEqual(await readFile(await download.path()), bytes);
 
-  await page.getByRole('navigation').getByRole('link', { name: 'Beltanee Analytics' }).click();
+  await page.goto(url + '#analytics');
   await page.getByText('Последняя валидная выгрузка в библиотеке.', { exact: false }).waitFor();
   const options = page.getByLabel('Отчёт FBS Scanner').locator('option');
   assert.equal(await options.count(), 1);

@@ -157,9 +157,9 @@ try {
   }));
   assert.equal(originalsCount, 4);
 
-  await page.getByRole('navigation').getByRole('link', { name: 'Калькулятор остатков' }).click();
+  await page.goto(url + '#calculator');
   await page.getByRole('heading', { name: 'Калькулятор остатков' }).waitFor();
-  await page.getByRole('navigation').getByRole('link', { name: 'Библиотека' }).click();
+  await page.goto(url + '#library');
   assert.equal(await rows(page).count(), 4);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);

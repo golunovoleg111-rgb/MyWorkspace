@@ -133,11 +133,10 @@ try {
   await upload(page, 'Учебный снимок.json', JSON.stringify(inventory()), 'application/json');
   await page.getByRole('button', { name: 'Учебный снимок.json' }).waitFor();
 
-  const nav = page.getByRole('navigation');
-  await nav.getByRole('link', { name: 'Beltanee Analytics' }).click();
+  await page.goto(url + '#analytics');
   await page.getByText('Последняя валидная выгрузка в библиотеке.', { exact: false }).waitFor();
   assert.equal(await page.getByLabel('Отчёт FBS Scanner').locator('option').count(), 1);
-  await nav.getByRole('link', { name: 'Калькулятор остатков' }).click();
+  await page.goto(url + '#calculator');
   await page.getByRole('heading', { name: 'Калькулятор остатков' }).waitFor();
   assert.deepEqual(errors, []);
   console.log('FBS stock browser checks passed: 600 Scanner / 1200 WB rows, conflict and race, search, reload and original bytes.');

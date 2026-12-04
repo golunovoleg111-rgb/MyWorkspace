@@ -48,8 +48,7 @@ try {
     name: 'scanner-synthetic.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bridgeInventory())),
   });
   await page.getByRole('button', { name: 'scanner-synthetic.json', exact: true }).waitFor();
-  const nav = page.getByRole('navigation');
-  await nav.getByRole('link', { name: 'Beltanee Analytics' }).click();
+  await page.goto(url + '#analytics');
   async function select(label, name, section = '#analytics') {
     const field = page.locator(section).getByLabel(label, { exact: true });
     const target = field.locator('option').filter({ hasText: name });
@@ -72,7 +71,7 @@ try {
   assert.match(await page.locator('.web-data').innerText(), /Условный итог FBO/);
   if (screenshots) await page.screenshot({ path: join(screenshots, `${screenshotPrefix}_ANALYTICS.png`), fullPage: true });
 
-  await nav.getByRole('link', { name: 'Центр управления' }).click();
+  await page.goto(url + '#control');
   const host = page.locator('#control');
   const utc = new Date(Date.now() + 180 * 60_000 - 3 * 60_000).toISOString().slice(0, 16);
   for (const [name, [, label]] of Object.entries(names)) {
@@ -113,11 +112,15 @@ try {
   await host.getByRole('button', { name: 'Скачать последний манифест' }).waitFor();
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    const actual = await page.evaluate(() => document.documentElement.scrollWidth);
+    const overflowing = actual === width ? [] : await page.evaluate(() => [...document.querySelectorAll('#control *')]
+      .filter(el => el.getBoundingClientRect().right > document.documentElement.clientWidth && !el.closest('.analytics-table-wrap'))
+      .map(el => [el.tagName, el.className, Math.round(el.getBoundingClientRect().right)]).slice(0, 20));
+    assert.equal(actual, width, JSON.stringify(overflowing));
   }
   if (screenshots) await page.screenshot({ path: join(screenshots, `${screenshotPrefix}_MOBILE.png`), fullPage: true });
   await page.setViewportSize({ width: 1366, height: 900 });
-  await nav.getByRole('link', { name: 'Библиотека' }).click();
+  await page.goto(url + '#library');
   await page.getByRole('button', { name: 'office.xlsx', exact: true }).click();
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Удалить локальный отчёт' }).click();

@@ -119,7 +119,7 @@ try {
   await page.clock.fastForward(121_000);
   await page.locator('#trends').getByText('STALE · Снимок', { exact: false }).waitFor();
   await page.getByRole('link', { name: 'Войти в Google' }).click();
-  await profile.getByRole('status').filter({ hasText: 'Войдите в Google для чтения' }).waitFor();
+  await profile.getByRole('status').filter({ hasText: 'Войдите в Google снова' }).waitFor();
   await profile.getByRole('button', { name: 'Отключить', exact: true }).click();
   await page.goto(url + '#trends');
   await page.getByRole('heading', { name: 'Снимок Google недоступен' }).waitFor();

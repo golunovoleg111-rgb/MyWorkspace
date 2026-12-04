@@ -5,7 +5,6 @@ import { WB_FBO_STOCK, WB_FBS_ORDERS } from './wb-reports.js';
 import { evening, makeReconciliation } from './operations.js';
 import { buildApprovedOutput, inspectOutputTemplate } from './output.js';
 import { compareRunRows, createLocalRuns, createRunLibraryLifecycle, exportSummary, sha256, stringify, verifySummary } from './run-storage.js';
-import { createGoogleReader, loadGoogleIdentity, loadGooglePicker } from './google-reader.js';
 
 const SOURCES = [
   ['office', 'Остаток офиса', 'FBS_ZONE_STOCK', 'office'],
@@ -343,8 +342,8 @@ export function mountOperations(root, control = false) {
     const main = [
       ['Баркод', row => row.barcode], ['Артикул', row => row.article], ['Размер', row => row.size],
       ['Офис', row => row.office], ['Склад №2', row => row.warehouse], ['Рабочий', row => row.work],
-      ['WB FBS', row => row.wb], ['РФ FBO', row => row.fbo?.rf_qty], ['К получателям', row => row.fbo?.transit_customer],
-      ['Возвраты', row => row.fbo?.transit_return], ['Условный итог FBO', row => row.fbo?.tracked_qty],
+      ['WB FBS', row => row.wb], ['Все склады WB', row => row.fbo?.all_warehouses_qty], ['К получателям', row => row.fbo?.transit_customer],
+      ['Возвраты', row => row.fbo?.transit_return], ['Итого FBO', row => row.fbo?.fbo_total_qty],
       ['New', row => row.order], ['Качество', row => [row.condition, row.workQuality, ...row.issues].join(', ')],
       ['Порог FBS / FBO', row => row.thresholds],
       ['Строки XLSX офис / склад №2 / WB', row => Object.values(row.evidence).map(n => n ?? '—').join(' / ')],
@@ -355,9 +354,9 @@ export function mountOperations(root, control = false) {
     const tabs = [
       ['Сверка FBS', model.rows, main],
       ['Остатки FBO', model.rows.filter(row => row.fbo), [
-        ['Баркод', row => row.barcode], ['Артикул', row => row.article], ['РФ', row => row.fbo.rf_qty],
+        ['Баркод', row => row.barcode], ['Артикул', row => row.article], ['Все склады WB', row => row.fbo.all_warehouses_qty],
         ['К получателям', row => row.fbo.transit_customer], ['Возвраты', row => row.fbo.transit_return],
-        ['Условный итог FBO', row => row.fbo.tracked_qty], ['Качество склада', row => row.fbo.stock_quality], ['Контроль J', row => row.fbo.control_quality],
+        ['Итого FBO', row => row.fbo.fbo_total_qty], ['Качество склада', row => row.fbo.stock_quality], ['Контроль J', row => row.fbo.control_quality],
         ['Качество транзита', row => row.fbo.transit_quality], ['Строка XLSX', row => row.fbo.row],
       ]],
       ['Scanner JSON / XLSX', zoneEvidence, [
@@ -371,7 +370,7 @@ export function mountOperations(root, control = false) {
         ['Пересчёт', row => row.recount === null ? '—' : row.recount ? 'Да' : 'Нет'],
         ['Кандидат', row => row.candidate.barcode], ['Поступление', row => row.candidate.lastAddedAt], ['Основание', row => row.candidate.reason]]],
       ['Размерные сетки', model.grids, [['Артикул', row => row.article], ['Размер', row => row.size], ['Баркоды', row => row.barcodes.join(', ')], ['Рабочие XLSX', row => row.work], ['Резерв JSON', row => row.reserve],
-        ['WB FBS', row => row.wb], ['РФ FBO', row => row.rf], ['К получателям', row => row.transitCustomer],
+        ['WB FBS', row => row.wb], ['Все склады WB', row => row.stock], ['К получателям', row => row.transitCustomer],
         ['Возвраты', row => row.transitReturn], ['Условный итог', row => row.tracked], ['New', row => row.order], ['Охват', row => row.quality]]],
       ['Кандидаты пополнения', model.candidates, [['Цель QR', row => row.target], ['Источник QR', row => row.source], ['Баркод', row => row.barcode], ['Резерв', row => row.actual], ['Подсказка', row => row.reported], ['Расхождение', row => row.discrepancy ? 'Есть' : '—'], ['Флаг вывода', row => row.withdrawal ?? 'UNKNOWN']]],
     ];
@@ -387,7 +386,7 @@ export function mountOperations(root, control = false) {
         searchTable(output, rows, fields);
         if (label === 'Остатки FBO' && model.fboSummary) {
           const s = model.fboSummary;
-          output.prepend(el('p', `РФ по строкам с проверкой: ${s.rf_known}. J пуст: ${s.blank_control_rows}, неизвестный контроль: ${s.unknown_control_rows}. К получателям: ${s.transit_customer.observed}, пропусков: ${s.transit_customer.blanks}. Возвраты: ${s.transit_return.observed}, пропусков: ${s.transit_return.blanks}. Условный итог: ${s.conditional_tracked ?? 'неизвестен'}. SEMANTICS_PENDING.`));
+          output.prepend(el('p', `Все склады WB: ${s.all_warehouses_total ?? 'неизвестно'}. J пуст: ${s.blank_control_rows}, неизвестный контроль: ${s.unknown_control_rows}. К получателям: ${s.transit_customer.observed}, пропусков: ${s.transit_customer.blanks}. Возвраты: ${s.transit_return.observed}, пропусков: ${s.transit_return.blanks}. Итого FBO: ${s.fbo_total ?? 'неизвестно'}. SEMANTICS_PENDING.`));
         }
         if (label === 'Кандидаты пополнения' && rows.length) output.prepend(el('p',
           `Единицы уникального резерва в кандидатах: ${model.uniqueCandidateReserve}. Нужны подтверждения ассортимента, спроса и вместимости.`));
@@ -521,8 +520,8 @@ export function mountControl(root) {
 }
 
 export function mountWebSettings(root, screen) {
-  root.append(el('h1', screen === 'connections' ? 'Подключения' : 'Рабочие правила'));
-  if (screen !== 'connections') {
+  if (screen === 'rules') {
+    root.append(el('h1', 'Рабочие правила'));
     const storage = el('section', null, 'analytics-panel web-operation');
     root.append(storage);
     storage.append(el('h2', 'Локальные параметры'));
@@ -571,90 +570,27 @@ export function mountWebSettings(root, screen) {
     root.append(flags);
     return;
   }
-  const scanner = el('section', null, 'analytics-panel web-operation');
-  const scannerLink = el('a', 'Открыть FBS Scanner', 'analytics-link');
-  scannerLink.href = 'https://fbswb.tiovskiy.ru/';
-  scannerLink.target = '_blank';
-  scannerLink.rel = 'noopener noreferrer';
-  const libraryLink = el('a', 'Импортировать выгрузку', 'analytics-link');
-  libraryLink.href = '#library';
-  scanner.append(el('h2', 'Scanner Bridge'), el('p', 'Рабочий режим: сохраните JSON в расширении, затем импортируйте его локально.'), scannerLink, libraryLink);
-  root.append(scanner);
-  const google = el('section', null, 'analytics-panel web-operation');
-  const reader = createGoogleReader();
-  const client = el('input');
-  const resource = el('select');
-  resource.append(new Option('Диапазон Sheets', 'sheets'), new Option('Закрытый пакет Drive', 'drive'));
-  const file = el('input');
-  const pickerKey = el('input');
-  const pickerProject = el('input');
-  const range = el('input');
-  const output = el('div', null, 'web-data');
-  const states = el('p', 'NOT_CONFIGURED · Локальный режим.');
-  google.append(el('h2', 'Google · только чтение'), labeled('OAuth Client ID', client), labeled('Ресурс', resource), labeled('ID выбранного файла', file), labeled('Диапазон Sheets', range), states);
-  let oauth;
-  let connectedScope;
-  async function perform(task) {
-    try { await task(); } catch (error) { states.textContent = error.message; }
-  }
-  google.append(action('Подготовить Google OAuth', () => perform(async () => {
-    if (!client.value.trim()) throw new Error('GOOGLE_NOT_CONFIGURED');
-    oauth = await loadGoogleIdentity();
-    states.textContent = 'Клиент загружен. Нажмите «Войти в Google».';
-  })));
-  google.append(action('Войти в Google', () => perform(async () => {
-    const type = resource.value;
-    await reader.connect(oauth, client.value.trim(), type);
-    connectedScope = type;
-    states.textContent = 'Google подтвердил доступ OAuth. Проверьте права на выбранный ресурс.';
-  })));
-  const pickerOptions = el('details');
-  pickerOptions.append(el('summary', 'Предоставить файл Drive приложению'),
-    el('p', 'Для Picker нужны номер проекта и API key с ограничением по origin. Введите их только в этой вкладке.'),
-    labeled('Номер проекта Google', pickerProject), labeled('Ограниченный API key Picker', pickerKey),
-    action('Выбрать закрытый JSON в Google Picker', () => perform(async () => {
-      if (connectedScope !== 'drive') throw new Error('Войдите в Google с ресурсом «Закрытый пакет Drive».');
-      const picker = await loadGooglePicker();
-      const selected = await reader.pickPrivateFile(picker, pickerKey.value.trim(), pickerProject.value.trim(), location.origin);
-      if (selected) {
-        file.value = selected;
-        states.textContent = 'Файл выбран. Нажмите «Прочитать», чтобы проверить ACL и пакет.';
-      }
-    })));
-  google.append(pickerOptions);
-  google.append(action('Прочитать', () => perform(async () => {
-    if (connectedScope !== resource.value) throw new Error('Выберите права для этого ресурса.');
-    if (connectedScope === 'sheets') {
-      const payload = await reader.readSheet(file.value.trim(), range.value.trim());
-      const rows = payload.values ?? [];
-      states.textContent = `Прочитано строк: ${rows.length}. Данные не добавлены к складскому пулу.`;
-      searchTable(output, rows.slice(0, 200), [['Предпросмотр диапазона', row => row.join(' · ')]]);
-    } else {
-      const payload = await reader.readPrivateBundle(file.value.trim());
-      const summary = await verifySummary(payload);
-      output.textContent = stringify(summary);
-      states.textContent = 'Контрольная сумма пакета подтверждена.';
-    }
-  })));
-  google.append(action('Выйти', () => {
-    reader.disconnect(oauth);
-    connectedScope = undefined;
-    pickerKey.value = '';
-    file.value = '';
-    states.textContent = 'Локальный режим.';
-    output.replaceChildren();
-  }), output);
+  const advanced = el('details', null, 'analytics-panel web-operation');
+  const link = el('a', 'Открыть FBS Scanner', 'analytics-link');
+  link.href = 'https://fbswb.tiovskiy.ru/';
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  const library = el('a', 'Импортировать выгрузку', 'analytics-link');
+  library.href = '#library';
+  const result = el('p');
+  result.setAttribute('role', 'status');
   const bundle = el('input');
   bundle.type = 'file';
   bundle.accept = '.json';
-  bundle.onchange = () => perform(async () => {
+  bundle.onchange = async () => {
     const selected = bundle.files[0];
-    if (!selected || selected.size > 65536) throw new Error('Выберите обезличенный JSON-пакет до 64 КиБ.');
-    output.textContent = stringify(await verifySummary(JSON.parse(await selected.text())));
-    states.textContent = 'Локальный пакет проверен. Складские данные не изменены.';
-  });
-  google.append(labeled('Проверить локальный пакет', bundle));
-  const advanced = el('details', null, 'analytics-panel web-operation');
-  advanced.append(el('summary', 'Дополнительная диагностика Google и Drive'), google);
+    if (!selected) return;
+    try {
+      if (selected.size > 65536) throw new Error('Выберите обезличенный JSON-пакет до 64 КиБ.');
+      await verifySummary(JSON.parse(await selected.text()));
+      result.textContent = 'Контрольная сумма пакета подтверждена.';
+    } catch (error) { result.textContent = error.message; }
+  };
+  advanced.append(el('summary', 'Ручной импорт и диагностика'), link, library, labeled('Проверить локальный пакет', bundle), result);
   root.append(advanced);
 }

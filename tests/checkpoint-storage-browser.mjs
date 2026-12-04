@@ -47,7 +47,19 @@ try {
           try { await store.saveJob(job); } catch { rejected = true; }
           if (!rejected) throw new Error('Checkpoint data loss was permitted.');
         }
-        if (fixtures.reset) await store.saveJob(null);
+        if (fixtures.completed) {
+          const finished = { ...job, origin: 'https://scanner.invalid', phase: 'done',
+            snapshot: { ...job.snapshot, status: 'completed', finished_at: '2026-03-01T04:35:00Z' } };
+          await store.saveJob(finished);
+          const partial = { ...job, id: 'later-partial', origin: finished.origin, phase: 'details',
+            snapshot: { ...job.snapshot, status: 'partial' } };
+          await store.saveJob(partial);
+          return {
+            queued: await store.readCompleted(job.scope, finished.origin),
+            other: (await store.readCompleted('STORAGE:2:', finished.origin)) ?? null,
+          };
+        }
+        if (fixtures.reset) await store.saveJob(null, { origin: 'https://scanner.invalid', scope: job.scope });
         return (await store.readJob()) ?? null;
       } finally { URL.revokeObjectURL(location); }
     }, { source, ...argumentsList });
@@ -59,6 +71,11 @@ try {
   await page.reload();
   const resumed = await check({});
   assert.deepEqual(resumed, saved);
+  const { queued, other } = await check({ completed: true });
+  assert.equal(queued.id, 'legacy-checkpoint');
+  assert.equal(queued.snapshot.status, 'completed');
+  assert.equal(queued.snapshot.details.length, 2);
+  assert.equal(other, null);
   assert.equal(await check({ reset: true }), null);
   console.log('Scanner checkpoint IndexedDB: legacy migration, append, rollback, reload, reset passed.');
 } finally { await browser.close(); }

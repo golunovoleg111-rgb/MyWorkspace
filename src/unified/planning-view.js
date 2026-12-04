@@ -1,3 +1,4 @@
+import { cellOpportunities } from './cell-opportunities.js';
 import { beltaneeSession } from './beltanee-sheet.js';
 import { inspect, scannerSnapshot } from './local-sources.js';
 import { pickWholeBoxes, previewDemand, replenishmentDecisions } from './warehouse-planning.js';
@@ -84,7 +85,7 @@ async function currentFbs() {
     model.assignments.rows.every(row => row.qr.startsWith(scope))
     && !result.skippedNewer && fresh([data.finished_at, model.assortment.asOf, model.boxes.asOf, model.assignments.asOf]);
   const source = `${google.fingerprint}:${result.entry.sha256}`;
-  return { source, decisions: replenishmentDecisions(model, data, { comparable, source, scannerDate: data.finished_at, layoutDate: model.boxes.asOf }) };
+  return { source, comparable, model, data, decisions: replenishmentDecisions(model, data, { comparable, source, scannerDate: data.finished_at, layoutDate: model.boxes.asOf }) };
 }
 
 function currentFbo() {
@@ -152,6 +153,85 @@ export async function replenishmentPanel(root) {
   const refresh = () => render().catch(error => { status.textContent = error.message; });
   document.addEventListener('mw:beltanee-snapshot', refresh);
   await refresh();
+  return refresh;
+}
+
+export function mountCellOpportunities(root) {
+  const panel = section('Размеры без товара в ячейках', 'Подбор по точному артикулу и соседним размерам. Перед назначением подтвердите свободу и вместимость ячейки.');
+  const status = node('p');
+  status.setAttribute('role', 'status');
+  const search = field(panel, 'Поиск по баркоду, артикулу или адресу', node('input'));
+  search.type = 'search';
+  const list = node('div', null, 'unified-scroll');
+  const table = node('table');
+  const header = node('tr');
+  for (const label of ['Артикул / размер', 'Баркод', 'Место для проверки', 'Основание', 'Резерв по источникам']) {
+    const th = node('th', label);
+    th.scope = 'col';
+    header.append(th);
+  }
+  const head = node('thead');
+  const body = node('tbody');
+  head.append(header);
+  table.append(head, body);
+  list.append(table);
+  panel.append(status, list, link('Перейти к планированию пополнения', 'decisions'));
+  root.append(panel);
+  let rows = [];
+  let revision = 0;
+  let ready = false;
+
+  function draw() {
+    const query = search.value.toLocaleLowerCase('ru').trim();
+    const filtered = rows.filter(row => [row.article, row.barcode, row.address, row.neighbor]
+      .some(value => value?.toLocaleLowerCase('ru').includes(query)));
+    body.replaceChildren();
+    list.hidden = !filtered.length;
+    if (ready) status.textContent = filtered.length ? `Найдено: ${filtered.length}. Показано до 100 строк.` : 'Подходящих позиций нет.';
+    for (const entry of filtered.slice(0, 100)) {
+      const row = node('tr');
+      const reason = entry.reason === 'ASSIGNMENT' ? 'Подтверждённая привязка. Вместимость: ' + entry.capacity
+        : entry.reason === 'NEIGHBOR' ? `Соседний размер ${entry.neighborSize} · ${entry.neighbor}. Вместимость неизвестна.`
+          : 'Проверьте адрес и привязку вручную.';
+      const sources = entry.sources.map(item => `${item.boxId} · ${item.address} · ${item.available} шт.`).join('; ');
+      for (const value of [`${entry.article} / ${entry.size}`, entry.barcode, entry.address ?? '—', reason, sources]) {
+        row.append(node('td', value));
+      }
+      body.append(row);
+    }
+  }
+
+  search.oninput = draw;
+  async function refresh() {
+    const current = ++revision;
+    ready = false;
+    rows = [];
+    draw();
+    status.textContent = 'Проверяем источники…';
+    try {
+      const incoming = await currentFbs();
+      if (revision !== current) return;
+      if (!incoming?.comparable || ![incoming.model.assortment, incoming.model.boxes, incoming.model.assignments].every(dataset => dataset.complete)) {
+        status.textContent = 'Нужны свежие согласованные снимки Scanner и Data Center с подтверждённым охватом.';
+        return;
+      }
+      const { records } = await ledger.read();
+      if (revision !== current) return;
+      const held = records.filter(record => ['FROZEN', 'VERIFIED', 'DRAFT'].includes(record.status))
+        .flatMap(record => record.status === 'DRAFT'
+          ? record.lines.filter(line => line.kind === 'FBS').map(line => ({ ...line, quantity: 0 }))
+          : record.lines);
+      rows = cellOpportunities(incoming.model, incoming.data, held);
+      ready = true;
+      draw();
+    } catch (error) {
+      if (revision === current) status.textContent = error.message;
+    }
+  }
+
+  for (const event of ['mw:beltanee-snapshot', 'mw:scanner-import']) {
+    document.addEventListener(event, () => { if (!root.hidden) refresh(); });
+  }
   return refresh;
 }
 

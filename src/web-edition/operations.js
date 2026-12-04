@@ -179,7 +179,7 @@ export function makeReconciliation(inputs, { pool = {}, critical = 5, legacyFbs 
       scanner: records, reserve: storage, fbo: declared ?? null, order: demand.get(barcode) ?? null, issues,
       thresholds: [
         work === null ? '—' : work > BigInt(legacyFbs) ? 'выше FBS' : 'в пределах FBS',
-        !declared || declared.conditional ? '—' : BigInt(declared.tracked_qty) >= BigInt(legacyFbo) ? 'достигнут FBO' : 'ниже FBO',
+        declared?.fbo_total_qty == null ? '—' : BigInt(declared.fbo_total_qty) >= BigInt(legacyFbo) ? 'достигнут FBO' : 'ниже FBO',
       ].join(' / '),
       condition: work === null ? 'UNKNOWN' : work === 0n ? 'ZERO' : work <= BigInt(critical) ? 'CRITICAL' : 'POSITIVE',
       evidence: { office: a?.row ?? null, warehouse: b?.row ?? null, wb: reported?.row ?? null },
@@ -192,10 +192,10 @@ export function makeReconciliation(inputs, { pool = {}, critical = 5, legacyFbs 
     const separated = get => evidence.map(row => get(row) ?? '—').join(' / ');
     return {
       article: sku.seller_article, size: sku.size_raw, barcodes: [...sku.barcodes],
-      work: separated(row => row.work), wb: separated(row => row.wb), rf: separated(row => row.fbo?.rf_qty),
+      work: separated(row => row.work), wb: separated(row => row.wb), stock: separated(row => row.fbo?.all_warehouses_qty),
       reserve: separated(row => row.reserve.length ? row.reserve.map(cell => cell.qty).join('+') : null),
       transitCustomer: separated(row => row.fbo?.transit_customer), transitReturn: separated(row => row.fbo?.transit_return),
-      tracked: separated(row => row.fbo?.tracked_qty), order: separated(row => row.order),
+      tracked: separated(row => row.fbo?.fbo_total_qty), order: separated(row => row.order),
       quality: 'CATALOG_COVERAGE_UNCONFIRMED',
     };
   });

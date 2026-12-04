@@ -151,6 +151,34 @@ function googleStatus(section, state, asOf) {
   }
 }
 
+function historyPlot(rows) {
+  const values = rows.map(row => ({ t: Date.parse(row.as_of), value: row.quantity }));
+  const timeRange = values.at(-1)?.t - values[0]?.t;
+  if (!(timeRange > 0)) return node('p', 'Для графика нужны наблюдения за две даты.');
+  const chart = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  chart.setAttribute('viewBox', '0 0 640 164');
+  chart.setAttribute('class', 'workspace-history');
+  chart.setAttribute('role', 'img');
+  chart.setAttribute('aria-label', 'График подтверждённых наблюдений');
+  const max = values.reduce((greatest, value) => Math.max(greatest, value.value), 0);
+  const x = t => 20 + (t - values[0].t) / timeRange * 600;
+  const y = value => max ? 146 - value / max * 126 : 146;
+  const trace = document.createElementNS(chart.namespaceURI, 'polyline');
+  trace.setAttribute('points', values.map(value => `${x(value.t)},${y(value.value)}`).join(' '));
+  chart.append(trace);
+  for (const [index, value] of values.entries()) {
+    const point = document.createElementNS(chart.namespaceURI, 'circle');
+    point.setAttribute('cx', x(value.t));
+    point.setAttribute('cy', y(value.value));
+    point.setAttribute('r', '4');
+    const label = document.createElementNS(chart.namespaceURI, 'title');
+    label.textContent = `${rows[index].as_of} · ${value.value}`;
+    point.append(label);
+    chart.append(point);
+  }
+  return chart;
+}
+
 function bar(label, value, max, route, params) {
   const row = node('div', null, 'unified-chart-row');
   const title = route ? link(label, route, params) : node('span', label);
@@ -197,8 +225,9 @@ function drawDataCenter(content, route, state) {
     const update = () => {
       chart.replaceChildren();
       const rows = data.rows.filter(row => row.metric === select.value).sort((a, b) => a.as_of.localeCompare(b.as_of));
-      const max = rows.reduce((greatest, row) => Math.max(greatest, row.quantity), 0);
-      for (const row of rows.slice(-31)) chart.append(bar(row.as_of, row.quantity, max));
+      const points = rows.slice(-31);
+      if (points.length) chart.append(node('p', `${points[0].as_of.slice(0, 10)} — ${points.at(-1).as_of.slice(0, 10)}`));
+      chart.append(historyPlot(points));
     };
     section.append(select, chart);
     select.onchange = update;
@@ -257,7 +286,16 @@ async function home(root) {
     panel('Поставки', 'Проверьте входные данные для подбора коробов.', 'supply-demand', 'Открыть потребность'),
   );
   const source = panel('Состояние источников', 'Читаем локальный реестр…', 'quality', 'Проверить качество');
-  root.append(kpis, primary, routes, source);
+  const historyData = sourceState.snapshot?.model?.history;
+  const history = panel('Динамика', 'После подключения проверенной истории здесь появится график.', 'trends', 'Открыть динамику');
+  if (historyData?.rows.length) {
+    const metric = new Set(historyData.rows.map(row => row.metric)).values().next().value;
+    const points = historyData.rows.filter(row => row.metric === metric).sort((a, b) => a.as_of.localeCompare(b.as_of)).slice(-31);
+    history.querySelector('p').textContent = metric;
+    history.append(historyPlot(points));
+    googleStatus(history, sourceState, historyData.asOf);
+  }
+  root.append(kpis, primary, history, routes, source);
   const [inventory, reports] = await Promise.allSettled([scannerSnapshot(), registry.list()]);
   if (inventory.status === 'fulfilled' && inventory.value) {
     const { metrics: current } = inventory.value;
@@ -276,7 +314,6 @@ async function home(root) {
 const prerequisites = {
   finance: ['Финансовый источник недоступен', 'Для расчёта нужны проверенные фактические показатели и утверждённые правила.', 'quality', 'Проверить источники'],
   movements: ['Движения недоступны', 'Нужен подтверждённый журнал движений или заявок.', 'quality', 'Проверить источники'],
-  opportunities: ['Подбор недоступен', 'Нужны сопоставленные короба, вместимость и подтверждённые ограничения.', 'decisions', 'Открыть центр решений'],
   automation: ['Ручной режим', 'Утренний цикл 10:30 МСК и вечерний цикл 18:30 МСК запускает оператор.', 'evening', 'Открыть вечерний расчёт'],
   access: ['Локальный профиль', 'Рабочие данные доступны в этом профиле браузера. Общей записи и индивидуальных прав пока нет.', 'connections', 'Проверить подключения'],
 };
@@ -307,6 +344,13 @@ export async function mountScreen(root, route, settings) {
     const { mountPlanning } = await import('./planning-view.js');
     return mountPlanning(root, id);
   }
+  if (id === 'opportunities') {
+    heading(root, route.title);
+    const { mountCellOpportunities } = await import('./planning-view.js');
+    const refresh = mountCellOpportunities(root);
+    await refresh();
+    return refresh;
+  }
   if (id === 'analytics' || id === 'decisions' || id === 'evening' || id === 'settings' || id === 'connections') {
     const { mountOperations, mountControl, mountWebSettings } = await import('../web-edition/web-view.js');
     if (id === 'evening') return mountControl(root);
@@ -314,9 +358,11 @@ export async function mountScreen(root, route, settings) {
     if (id === 'connections') {
       const { googleProfile } = await import('./google-profile-view.js');
       const { scannerChannelPanel } = await import('./scanner-channel-view.js');
-      mountWebSettings(root, 'connections');
-      root.insertBefore(scannerChannelPanel(), root.children[1]);
-      root.insertBefore(googleProfile(), root.children[1]);
+      heading(root, route.title, 'Подключите Google и Scanner. Ручной импорт доступен в библиотеке.');
+      const connections = node('div', null, 'workspace-connections');
+      connections.append(googleProfile(), scannerChannelPanel(route.params));
+      root.append(connections);
+      mountWebSettings(root, 'connection-tools');
       return;
     }
     if (id === 'decisions') {
@@ -529,10 +575,10 @@ export async function mountScreen(root, route, settings) {
         content.append(section);
       } else if (id === 'fbo') {
         await sourceScreen(content, current, 'WB_FBO_STOCK', (host, result) => {
-          host.append(node('p', 'Семантика итогового остатка требует подтверждения. Транзит отображается отдельно.'));
+          host.append(node('p', 'Итого FBO включает все склады, отгрузки к получателям и возвраты. Транзит показан отдельно.'));
           resultsTable(host, [['Артикул', row => row.seller_article], ['Размер', row => row.size_raw],
-            ['Баркод', row => row.barcode], ['РФ', row => row.rf_qty], ['К клиенту', row => row.transit_customer],
-            ['Возврат', row => row.transit_return], ['Качество', row => row.stock_quality]], result.snapshot.rows);
+            ['Баркод', row => row.barcode], ['Все склады WB', row => row.all_warehouses_qty], ['К клиенту', row => row.transit_customer],
+            ['Возврат', row => row.transit_return], ['Итого FBO', row => row.fbo_total_qty], ['Качество', row => row.stock_quality]], result.snapshot.rows);
         }, 'Импортируйте XLSX отчёт WB FBO.');
       } else if (id === 'assembly') {
         await sourceScreen(content, current, 'WB_FBS_ORDERS', (host, result) => {

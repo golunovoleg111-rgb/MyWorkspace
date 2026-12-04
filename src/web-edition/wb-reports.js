@@ -37,7 +37,11 @@ export function summarizeFbo(rows) {
     observed: exact(rows.map(row => row[key] ?? 0)).toString(),
     blanks: rows.filter(row => row[key] === null).length,
   });
+  const stockTotals = rows.map(row => row.all_warehouses_qty);
+  const overallTotals = rows.map(row => row.fbo_total_qty);
   return {
+    all_warehouses_total: stockTotals.length && stockTotals.every(value => value != null) ? exact(stockTotals).toString() : null,
+    fbo_total: overallTotals.length && overallTotals.every(value => value != null) ? exact(overallTotals).toString() : null,
     transit_customer: transit('transit_customer'),
     transit_return: transit('transit_return'),
     rf_known: exact(validated.map(row => row.rf_qty)).toString(),
@@ -203,6 +207,9 @@ export function inspectWbWorkbook(bytes, type, entry = {}) {
           : 'Пустые регионы учтены как условные нули после проверки J.', String(row));
       if (toCustomer === null || toWarehouse === null) add('warning', 'SEMANTICS_PENDING', 'Семантика пустого транзита требует подтверждения.', String(row));
       item = { barcode: key, seller_article: article, nm_id: nm, size_raw: sizeRaw,
+        all_warehouses_qty: control,
+        fbo_total_qty: [control, toCustomer, toWarehouse].some(value => value === null)
+          ? null : exact([control, toCustomer, toWarehouse]).toString(),
         rf_qty: rf?.toString() ?? null, transit_customer: toCustomer, transit_return: toWarehouse,
         tracked_qty: rf === null ? null : (rf + BigInt(toCustomer ?? 0) + BigInt(toWarehouse ?? 0)).toString(),
         excluded_qty: knownControl ? exact(regions.slice(8).map(value => value ?? 0)).toString() : null, control_qty: control,

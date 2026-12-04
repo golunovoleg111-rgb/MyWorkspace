@@ -22,4 +22,3 @@ export async function scannerSnapshot() {
   if (!result?.snapshot) return null;
   return result;
 }
-

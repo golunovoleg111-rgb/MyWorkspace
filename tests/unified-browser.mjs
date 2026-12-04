@@ -43,8 +43,10 @@ try {
   const sku = await firstProduct.textContent();
   await firstProduct.click();
   await page.waitForURL(/#product\?sku=/);
-  await page.locator('#product tbody').getByRole('link').first().waitFor({ state: 'detached' });
-  await page.locator('#product tbody').getByText(sku, { exact: true }).waitFor();
+  await page.waitForFunction(expected => {
+    const row = document.querySelector('#product tbody tr');
+    return row?.cells.length === 5 && row.cells[3].textContent === expected;
+  }, sku);
   await page.getByRole('button', { name: 'Поиск', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Поисковый запрос' }).fill(sku);
   await page.getByRole('button', { name: 'Найти', exact: true }).click();

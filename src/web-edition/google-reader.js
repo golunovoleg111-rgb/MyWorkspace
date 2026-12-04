@@ -20,7 +20,27 @@ export function createGoogleReader({ fetcher = globalThis.fetch, now = Date.now 
     if (response.status === 409) throw new Error('GOOGLE_CONFLICT');
     if (response.status === 429) throw new Error('GOOGLE_QUOTA');
     if (!response.ok) throw new Error('GOOGLE_READ_ERROR');
-    const payload = await response.json();
+    let payload;
+    if (options.limit && response.body) {
+      if (Number(response.headers.get('Content-Length')) > options.limit) throw new Error('GOOGLE_UPLOAD_LIMIT');
+      const stream = response.body.getReader();
+      const decode = new TextDecoder('utf-8', { fatal: true });
+      let text = '';
+      let length = 0;
+      try {
+        for (;;) {
+          const chunk = await stream.read();
+          if (chunk.done) break;
+          length += chunk.value.byteLength;
+          if (length > options.limit) {
+            await stream.cancel();
+            throw new Error('GOOGLE_UPLOAD_LIMIT');
+          }
+          text += decode.decode(chunk.value, { stream: true });
+        }
+        payload = JSON.parse(text + decode.decode());
+      } finally { stream.releaseLock(); }
+    } else payload = await response.json();
     if (active !== session) throw new Error('GOOGLE_SESSION_CHANGED');
     if (expires <= now()) { clear(); throw new Error('GOOGLE_SIGN_IN_REQUIRED'); }
     return payload;
@@ -116,7 +136,7 @@ export function createGoogleReader({ fetcher = globalThis.fetch, now = Date.now 
       const active = session;
       await verifyPrivate(fileId);
       if (active !== session) throw new Error('GOOGLE_SESSION_CHANGED');
-      return read(drive + '/' + id(fileId) + '?alt=media', DRIVE);
+      return read(drive + '/' + id(fileId) + '?alt=media', DRIVE, { limit: 4_000_000 });
     },
     async verifyLibraryFolder(folderId, write = false) {
       const active = session;

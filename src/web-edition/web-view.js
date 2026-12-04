@@ -338,7 +338,9 @@ export function mountOperations(root, control = false) {
       const current = sourceControls.get(key);
       const entry = entries.get(current.select.value);
       const observation = entry?.as_of ? new Date(entry.as_of).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) + ' МСК' : 'Дата факта требует проверки';
-      readiness.append(el('p', entry ? `${label}: ${entry.file_name} · ${observation}` : `${label}: нужен подтверждённый файл`));
+      const quality = !entry ? 'Нужен подтверждённый файл' : entry.validation_status === 'PARTIAL' ? 'Недостаточный охват'
+        : entry.validation_status === 'QUARANTINE' ? 'Ошибка данных' : observation;
+      readiness.append(el('p', `${label}: ${entry ? entry.file_name + ' · ' : ''}${quality}`));
     }
   }
 

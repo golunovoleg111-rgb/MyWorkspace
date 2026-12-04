@@ -35,7 +35,7 @@ export function scannerChannelPanel() {
   disconnect.disabled = true;
   const status = node('p', 'Связи с расширением пока нет.');
   const progress = node('p');
-  const tasks = { checked: false, lastImported: null };
+  const tasks = { checked: false, lastImported: null, phase: null };
   let polling = false;
   let autoFailure;
   status.setAttribute('role', 'status');
@@ -61,7 +61,8 @@ export function scannerChannelPanel() {
         info.errors ? `Ошибок: ${info.errors}` : null,
         info.checkpoint ? `Сохранено ${new Date(info.checkpoint).toLocaleString('ru-RU')}` : null,
       ].filter(Boolean).join(' · ');
-      if (announce || info.active || !tasks.checked) status.textContent = info.status;
+      if (announce || info.active || !tasks.checked || info.errors || tasks.phase !== info.phase) status.textContent = info.status;
+      tasks.phase = info.phase;
       if (info.readyJob && tasks.lastImported !== info.readyJob && autoFailure !== info.readyJob) {
         try {
           await importRaw(current, false, info.readyJob);

@@ -229,10 +229,10 @@ test('empty-history candidate uses the last closed episode, refuses mixed/ambigu
   assert.equal(emptyCellCandidate(box, { ...detail, items: [items[0], { ...items[1], added_at: '2026-01-01 09:30:00' }] }).barcode, null);
 });
 
-test('manifest grants no host at install and has no external message surface', async () => {
+test('manifest grants no host at install and external messaging is loopback-only', async () => {
   const manifest = JSON.parse(await readFile(new URL('../extension/scanner-bridge/manifest.json', import.meta.url), 'utf8'));
   assert.equal(manifest.host_permissions, undefined);
-  assert.equal(manifest.externally_connectable, undefined);
+  assert.deepEqual(manifest.externally_connectable, { matches: ['http://127.0.0.1/*'] });
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.deepEqual(manifest.permissions, ['scripting']);
   assert.equal(scannerOrigin('https://scanner.example'), 'https://scanner.example');

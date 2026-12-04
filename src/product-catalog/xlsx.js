@@ -10,8 +10,11 @@ function fail(message) {
   throw new Error(message);
 }
 
-function unzipParts(bytes) {
-  if (bytes.length > 16 * MiB) fail('Размер XLSX превышает 16 МиБ.');
+function unzipParts(bytes, extended) {
+  const sizeLimit = extended ? 30_000_000 : 16 * MiB;
+  const partLimit = extended ? 48 * MiB : PART_LIMIT;
+  const totalLimit = extended ? 96 * MiB : TOTAL_LIMIT;
+  if (bytes.length > sizeLimit) fail(extended ? 'Размер XLSX превышает 30 МБ.' : 'Размер XLSX превышает 16 МиБ.');
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 3 || bytes[3] !== 4) {
     fail('Файл не является архивом XLSX.');
   }
@@ -34,7 +37,7 @@ function unzipParts(bytes) {
       || /^xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[\w.-]+\.xml)$/.test(file.name);
     if (!relevant) return;
     if (entries.has(file.name)) fail('В архиве XLSX повторяется имя части книги.');
-    if (file.originalSize > PART_LIMIT) fail('Распакованная часть XLSX слишком велика.');
+    if (file.originalSize > partLimit) fail('Распакованная часть XLSX слишком велика.');
     const chunks = [];
     let size = 0;
     entries.set(file.name, null);
@@ -43,7 +46,7 @@ function unzipParts(bytes) {
       if (error) fail('Не удалось распаковать часть XLSX.');
       size += data.length;
       total += data.length;
-      if (size > PART_LIMIT || total > TOTAL_LIMIT) fail('Превышен лимит распакованных данных XLSX.');
+      if (size > partLimit || total > totalLimit) fail('Превышен лимит распакованных данных XLSX.');
       chunks.push(decoder.decode(data, { stream: !final }));
       if (final) {
         if (file.originalSize != null && size !== file.originalSize) fail('Неверный размер части XLSX.');
@@ -168,8 +171,8 @@ function worksheet(text, name, shared) {
   return { name, rows, merges, merged: merges.length > 0 };
 }
 
-export function readXlsxWorkbook(input) {
-  const parts = unzipParts(input instanceof Uint8Array ? input : new Uint8Array(input));
+export function readXlsxWorkbook(input, { extended = false } = {}) {
+  const parts = unzipParts(input instanceof Uint8Array ? input : new Uint8Array(input), extended);
   const types = parsePart(parts.get('[Content_Types].xml'), 'Types');
   if (!children(types, 'Override').some(node => node.attrs.PartName === '/xl/workbook.xml' && node.attrs.ContentType === XLSX_TYPE)) {
     fail('Поддерживается обычная книга XLSX.');

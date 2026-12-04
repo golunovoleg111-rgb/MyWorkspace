@@ -1,3 +1,4 @@
+import { flagFields } from './data-center.js';
 import { beltaneeSession } from './beltanee-sheet.js';
 import { linkTo } from './routes.js';
 import { inspect, registry, scannerSnapshot } from './local-sources.js';
@@ -142,6 +143,95 @@ const cellColumns = [
   })[row.state]],
 ];
 
+function googleStatus(section, state, asOf) {
+  const { status, failure, snapshot } = state;
+  section.append(node('p', `${status} · Снимок ${asOf ?? 'без даты факта'} · Чтение ${snapshot.readAt}`));
+  if (failure === 'GOOGLE_SIGN_IN_REQUIRED') {
+    section.append(node('p', 'Срок входа истёк. Показан снимок до истечения доступа.'), link('Войти в Google', 'connections'));
+  }
+}
+
+function bar(label, value, max, route, params) {
+  const row = node('div', null, 'unified-chart-row');
+  const title = route ? link(label, route, params) : node('span', label);
+  const meter = node('span', null, 'unified-chart-track');
+  meter.setAttribute('aria-hidden', 'true');
+  const fill = node('span');
+  fill.style.width = `${max ? value / max * 100 : 0}%`;
+  meter.append(fill);
+  row.append(title, meter, node('strong', display(value)));
+  return row;
+}
+
+function drawFlags(section, state) {
+  const data = state.snapshot?.model?.assortment;
+  if (!data) return;
+  section.replaceChildren(node('h2', 'Проблемные позиции'));
+  googleStatus(section, state, data.asOf);
+  const counts = flagFields.map(([key, title]) => ({ key, title, count: data.rows.filter(row => row[key] === true).length }));
+  section.append(node('p', data.complete ? 'Количество наблюдаемых позиций по флагам.' : 'Охват неполный. Показаны подтверждённые записи.'));
+  const scale = Math.max(...counts.map(row => row.count));
+  for (const { key, title, count } of counts) section.append(bar(title, count, scale, 'assortment', { flag: key }));
+}
+
+function drawDataCenter(content, route, state) {
+  const { model } = state.snapshot;
+  const { id, params } = route;
+  if (id === 'store-overview') {
+    const overview = node('section', null, 'analytics-panel unified-panel');
+    drawFlags(overview, state);
+    content.append(overview);
+    return;
+  }
+  const key = id === 'trends' ? 'history' : id === 'placement' ? 'boxes' : 'assortment';
+  const data = model[key];
+  const section = node('section', null, 'analytics-panel unified-panel');
+  googleStatus(section, state, data.asOf);
+  if (!data.complete) section.append(node('p', `Охват не подтверждён. Замечаний: ${data.issues.length}.`));
+  if (id === 'trends') {
+    const select = node('select');
+    select.setAttribute('aria-label', 'Показатель истории');
+    const metrics = [...new Set(data.rows.map(row => row.metric))];
+    select.append(...metrics.map(metric => new Option(metric, metric)));
+    const chart = node('div');
+    const update = () => {
+      chart.replaceChildren();
+      const rows = data.rows.filter(row => row.metric === select.value).sort((a, b) => a.as_of.localeCompare(b.as_of));
+      const max = rows.reduce((greatest, row) => Math.max(greatest, row.quantity), 0);
+      for (const row of rows.slice(-31)) chart.append(bar(row.as_of, row.quantity, max));
+    };
+    section.append(select, chart);
+    select.onchange = update;
+    update();
+    resultsTable(section, [['Показатель', row => row.metric], ['Дата', row => row.as_of], ['Значение', row => row.quantity], ['Строка', row => row.row]], data.rows);
+  } else if (id === 'placement') {
+    resultsTable(section, [['BOX_ID', row => row.box_id], ['Адрес', row => row.address], ['Зона', row => row.zone],
+      ['Тип', row => row.kind], ['Баркод', row => row.barcode], ['Количество', row => row.quantity], ['Заметка', row => row.note],
+      ['Цвет', row => row.color]], data.rows, { query: params.get('q') ?? '' });
+  } else {
+    const flag = params.get('flag');
+    const sku = params.get('sku');
+    const activeFlag = flagFields.find(([key]) => key === flag);
+    const rows = data.rows.filter(row => (!activeFlag || row[flag] === true) && (!sku || row.sku === sku));
+    if (activeFlag) section.append(node('p', activeFlag[1]), link('Показать все позиции', 'assortment'));
+    if (sku) {
+      const byBarcode = new Set(rows.map(row => row.barcode));
+      const boxes = model.boxes.rows.filter(row => byBarcode.has(row.barcode));
+      section.append(node('h2', 'Размеры и товарные признаки'));
+      resultsTable(section, [['Артикул', row => row.article], ['Размер', row => row.size], ['Баркод', row => row.barcode], ['Строка источника', row => row.row]], rows);
+      section.append(node('h2', 'Физическое размещение'),
+        node('p', `Дата факта размещения · ${model.boxes.asOf} · ${model.boxes.complete ? 'Охват подтверждён' : 'Охват не подтверждён'}`));
+      resultsTable(section, [['BOX_ID', row => row.box_id], ['Адрес', row => row.address], ['Баркод', row => row.barcode],
+        ['Наблюдаемое количество', row => row.quantity], ['Строка источника', row => row.row]], boxes);
+    } else {
+      resultsTable(section, [['Товар', row => link(row.article, 'product', { sku: row.sku, profile: 'data-center' })],
+        ['Размер', row => row.size], ['Баркод', row => row.barcode], ...flagFields.map(([key, title]) =>
+          [title, row => row[key] == null ? null : row[key] ? 'Да' : 'Нет'])], rows, { query: params.get('q') ?? '' });
+    }
+  }
+  content.append(section);
+}
+
 async function home(root) {
   heading(root, 'Операционный обзор', 'Остатки, задачи и источники склада в одной рабочей области.');
   const kpis = node('div', null, 'unified-kpis');
@@ -157,7 +247,9 @@ async function home(root) {
     return value;
   });
   const primary = panel('Проблемные позиции', 'Для диаграммы нужен проверенный источник ассортимента.', 'store-overview', 'Открыть обзор магазина');
-  primary.classList.add('unified-chart-empty');
+  const sourceState = beltaneeSession.current;
+  if (sourceState.snapshot?.model) drawFlags(primary, sourceState);
+  else primary.classList.add('unified-chart-empty');
   const routes = node('div', null, 'unified-decision-grid');
   routes.append(
     panel('Ячейки и пустоты', 'Откройте складской снимок и проверьте историю ячеек.', 'cells', 'Проверить ячейки'),
@@ -183,21 +275,20 @@ async function home(root) {
 
 const prerequisites = {
   finance: ['Финансовый источник недоступен', 'Для расчёта нужны проверенные фактические показатели и утверждённые правила.', 'quality', 'Проверить источники'],
-  placement: ['Физическая расстановка недоступна', 'Нужен профиль расстановки с подтверждёнными BOX_ID и адресами.', 'analytics', 'Открыть учётный снимок FBS'],
   movements: ['Движения недоступны', 'Нужен подтверждённый журнал движений или заявок.', 'quality', 'Проверить источники'],
   opportunities: ['Подбор недоступен', 'Нужны сопоставленные короба, вместимость и подтверждённые ограничения.', 'decisions', 'Открыть центр решений'],
-  'work-plan': ['Общие задачи недоступны', 'Рабочий план требует доверенного механизма записи и проверки прав.', 'access', 'Открыть правила доступа'],
-  'supply-demand': ['Производственная потребность недоступна', 'Нужны проверенные наблюдения спроса, периоды и согласованная формула FBO.', 'quality', 'Проверить источники'],
-  'supply-boxes': ['Подбор коробов недоступен', 'Для заявки нужны проверенная потребность и физическая расстановка.', 'supply-demand', 'Открыть потребность'],
-  'supply-documents': ['Документы недоступны', 'Нужны зафиксированный состав заявки и подтверждённые шаблоны.', 'supply-boxes', 'Открыть подбор коробов'],
-  'supply-tracking': ['Исполнение недоступно', 'Для подтверждения исполнения нужен доверенный журнал событий и прав.', 'supply-documents', 'Открыть документы'],
   automation: ['Ручной режим', 'Утренний цикл 10:30 МСК и вечерний цикл 18:30 МСК запускает оператор.', 'evening', 'Открыть вечерний расчёт'],
   access: ['Локальный профиль', 'Рабочие данные доступны в этом профиле браузера. Общей записи и индивидуальных прав пока нет.', 'connections', 'Проверить подключения'],
 };
 
 export async function mountScreen(root, route, settings) {
   const { id } = route;
-  if (id === 'home') return () => home(root);
+  if (id === 'home') {
+    const refresh = () => { if (!root.hidden) home(root); };
+    document.addEventListener('mw:beltanee-snapshot', refresh);
+    document.addEventListener('mw:scanner-import', refresh);
+    return () => home(root);
+  }
   if (id === 'library') {
     const { mountDataLibrary } = await import('../data-library/library-view.js');
     mountDataLibrary(root);
@@ -211,19 +302,29 @@ export async function mountScreen(root, route, settings) {
     renderStockCalculator();
     return;
   }
+  if (['work-plan', 'supply-demand', 'supply-boxes', 'supply-documents', 'supply-tracking'].includes(id)) {
+    heading(root, route.title);
+    const { mountPlanning } = await import('./planning-view.js');
+    return mountPlanning(root, id);
+  }
   if (id === 'analytics' || id === 'decisions' || id === 'evening' || id === 'settings' || id === 'connections') {
     const { mountOperations, mountControl, mountWebSettings } = await import('../web-edition/web-view.js');
     if (id === 'evening') return mountControl(root);
     if (id === 'settings') return mountWebSettings(root, 'rules');
     if (id === 'connections') {
       const { googleProfile } = await import('./google-profile-view.js');
+      const { scannerChannelPanel } = await import('./scanner-channel-view.js');
       mountWebSettings(root, 'connections');
+      root.insertBefore(scannerChannelPanel(), root.children[1]);
       root.insertBefore(googleProfile(), root.children[1]);
       return;
     }
     if (id === 'decisions') {
       heading(root, route.title, 'Диагностика по выбранным наблюдениям склада и WB.');
-      return mountOperations(root);
+      const { replenishmentPanel } = await import('./planning-view.js');
+      const refreshPlan = await replenishmentPanel(root);
+      const refreshOperations = mountOperations(root);
+      return () => { refreshPlan(); refreshOperations(); };
     }
     const { mountFbsAnalytics } = await import('../fbs-snapshot/analytics-view.js');
     const refresh = mountFbsAnalytics(root);
@@ -291,11 +392,11 @@ export async function mountScreen(root, route, settings) {
     fallback.href = 'https://golunovoleg111-rgb.github.io/FBS-CONVERTER/';
     fallback.rel = 'noopener noreferrer';
     fallback.target = '_blank';
-    const print = panel('Сборочный лист XLSX', 'Формат D:G, до 16 МиБ. Сохранение PDF доступно через окно печати.');
+    const print = panel('Сборочный лист XLS / XLSX', 'Формат D:G, до 30 МБ. Подготовьте PDF A4 или распечатайте лист.');
     const workbook = node('input');
     workbook.type = 'file';
-    workbook.accept = '.xlsx';
-    workbook.setAttribute('aria-label', 'Сборочный XLSX');
+    workbook.accept = '.xls,.xlsx';
+    workbook.setAttribute('aria-label', 'Сборочный XLS / XLSX');
     const order = node('textarea');
     order.rows = 3;
     const orderLabel = node('label', 'Порядок артикулов · один префикс на строку');
@@ -309,15 +410,19 @@ export async function mountScreen(root, route, settings) {
       preview.replaceChildren();
       try {
         const selected = workbook.files[0];
-        if (!selected || !/\.xlsx$/i.test(selected.name) || selected.size > 16 * 1024 * 1024) throw new Error('Выберите XLSX до 16 МиБ.');
-        const { groupPickingSheet } = await import('./picking-sheet.js');
-        const result = groupPickingSheet(new Uint8Array(await selected.arrayBuffer()), order.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean));
+        if (!selected || !/\.xlsx?$/i.test(selected.name) || selected.size > 30_000_000) throw new Error('Выберите XLS или XLSX до 30 МБ.');
+        const bytes = new Uint8Array(await selected.arrayBuffer());
+        const route = order.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        const result = /\.xls$/i.test(selected.name)
+          ? (await import('./picking-xls.js')).groupLegacyPickingSheet(bytes, route)
+          : (await import('./picking-sheet.js')).groupPickingSheet(bytes, route);
         const layout = node('select');
         layout.setAttribute('aria-label', 'Разбивка сборочного листа');
         layout.append(new Option('Общий лист', 'all'));
         if (result.canSplit) layout.append(...result.brands.map(item => new Option(item.name, item.name)));
+        const selection = () => result.brands.find(item => item.name === layout.value) ?? result;
         const draw = () => {
-          const selected = result.brands.find(item => item.name === layout.value) ?? result;
+          const selected = selection();
           preview.replaceChildren(node('h2', 'Сборочное задание FBS' + (selected.name ? ' · ' + selected.name : '')),
             node('p', `Изделий: ${selected.total}. Позиций: ${selected.rows.length}.`));
           const table = node('table', null, 'unified-table');
@@ -333,7 +438,22 @@ export async function mountScreen(root, route, settings) {
         layout.onchange = draw;
         const output = node('button', 'Печать / Сохранить PDF');
         output.onclick = () => window.print();
-        commands.replaceChildren(layout, output);
+        const pdf = node('button', 'Скачать PDF A4');
+        pdf.onclick = async () => {
+          pdf.disabled = true;
+          try {
+            const selected = selection();
+            const { makePickingPdf } = await import('./picking-pdf.js');
+            const address = URL.createObjectURL(await makePickingPdf(selected));
+            const anchor = node('a');
+            anchor.href = address;
+            anchor.download = 'fbs-picking.pdf';
+            anchor.click();
+            setTimeout(() => URL.revokeObjectURL(address), 1000);
+          } catch (error) { report.textContent = error.message; }
+          finally { pdf.disabled = false; }
+        };
+        commands.replaceChildren(layout, output, pdf);
         report.textContent = 'Сборочный лист подготовлен.';
         draw();
       } catch (error) {
@@ -361,8 +481,14 @@ export async function mountScreen(root, route, settings) {
     const content = node('div');
     root.append(content);
     try {
-      if (id === 'store-overview' || id === 'trends') {
-        const { snapshot, status } = beltaneeSession.current;
+      const google = beltaneeSession.current;
+      if (google.snapshot?.model && (['store-overview', 'trends', 'assortment', 'placement'].includes(id)
+        || (id === 'product' && current.params.get('profile') === 'data-center'))) {
+        drawDataCenter(content, current, google);
+      } else if (id === 'placement' || (id === 'product' && current.params.get('profile') === 'data-center')) {
+        content.append(panel('Профиль Data Center недоступен', 'Подключите закрытый источник с подтверждённой схемой.', 'connections', 'Открыть подключения'));
+      } else if (id === 'store-overview' || id === 'trends') {
+        const { snapshot, status, failure } = google;
         if (!snapshot) {
           content.append(panel('Снимок Google недоступен', 'Подключите закрытую таблицу профиля Beltanee.', 'connections', 'Открыть подключения'));
           return;
@@ -376,6 +502,8 @@ export async function mountScreen(root, route, settings) {
         const rows = data.rows.map((values, index) => ({ values, index: firstRow + index })).filter(row => row.values.some(value => value != null));
         const columns = [['Строка', row => row.index], ...Array.from({ length: data.rows[0].length }, (_, index) =>
           [String.fromCharCode(65 + index), row => row.values[index]])];
+        if (failure === 'GOOGLE_SIGN_IN_REQUIRED') section.append(
+          node('p', 'Срок входа истёк. Показан снимок до истечения доступа.'), link('Войти в Google', 'connections'));
         resultsTable(section, columns, rows);
         content.append(section);
       } else if (id === 'quality') {
@@ -427,8 +555,13 @@ export async function mountScreen(root, route, settings) {
       content.replaceChildren(panel('Чтение источников недоступно', error.message, 'library', 'Открыть библиотеку'));
     }
   };
-  if (id === 'store-overview' || id === 'trends') {
-    document.addEventListener('mw:beltanee-snapshot', () => render(route));
+  if (['store-overview', 'trends', 'assortment', 'placement', 'product'].includes(id)) {
+    let currentRoute = route;
+    document.addEventListener('mw:beltanee-snapshot', () => render(currentRoute));
+    return current => {
+      currentRoute = current;
+      return render(current);
+    };
   }
   return render;
 }
@@ -455,6 +588,10 @@ export function mountSearch(trigger) {
   trigger.onclick = () => { dialog.showModal(); query.focus(); };
   dialog.addEventListener('click', event => { if (event.target.closest('a')) dialog.close(); });
   let revision = 0;
+  document.addEventListener('mw:beltanee-snapshot', () => {
+    revision++;
+    output.replaceChildren();
+  });
   form.onsubmit = async event => {
     event.preventDefault();
     const term = query.value.trim();
@@ -474,6 +611,19 @@ export function mountSearch(trigger) {
           .some(value => normalized(value).includes(normalized(term))))) {
           results.push({ label: [row.seller_article, row.size_raw, row.task_id ?? row.barcode].filter(Boolean).join(' · '),
             id: row.chrt_id ? 'product' : id, params: row.chrt_id ? { sku: row.chrt_id, report: entry.report_id } : { q: term, report: entry.report_id } });
+        }
+      }
+      const center = beltaneeSession.current.snapshot?.model;
+      for (const row of center?.assortment.rows ?? []) {
+        if ([row.sku, row.barcode, row.article, row.size].some(value => normalized(value).includes(normalized(term)))) {
+          results.push({ label: `${row.article} · ${row.size} · ${row.barcode} · Data Center`,
+            id: 'product', params: { sku: row.sku, profile: 'data-center' } });
+        }
+      }
+      for (const row of center?.boxes.rows ?? []) {
+        if ([row.box_id, row.address, row.barcode].some(value => normalized(value).includes(normalized(term)))) {
+          results.push({ label: `${row.box_id} · ${row.address} · ${row.barcode}`,
+            id: 'placement', params: { q: row.box_id } });
         }
       }
       const scanner = await scannerSnapshot();

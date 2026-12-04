@@ -7,7 +7,11 @@ const cleanBrand = value => String(value ?? '').normalize('NFKC').replace(/[\s_-
 const value = (row, column) => row.get(column)?.value ?? '';
 
 export function groupPickingSheet(bytes, route = []) {
-  const layouts = readXlsxWorkbook(bytes).flatMap(({ rows }) => [...rows].filter(([, row]) =>
+  return groupPickingRows(readXlsxWorkbook(bytes, { extended: true }), route);
+}
+
+export function groupPickingRows(sheets, route = []) {
+  const layouts = sheets.flatMap(({ rows }) => [...rows].filter(([, row]) =>
     assemblyHeaders.every((name, offset) => value(row, assemblyColumns[offset]).trim() === name)
   ).map(([header]) => ({ rows, header })));
   if (layouts.length !== 1) throw new Error('В XLSX должен быть один сборочный лист с колонками D:G установленного формата.');

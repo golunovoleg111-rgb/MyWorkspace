@@ -1,3 +1,4 @@
+import { dataCenterRanges, normalizeDataCenter } from './data-center.js';
 import { sha256 } from '../web-edition/run-storage.js';
 
 export const beltaneeRanges = [
@@ -13,25 +14,38 @@ export function createBeltaneeSession(now = () => new Date()) {
   let revision = 0;
   let status = 'NOT_CONFIGURED';
   let failure = null;
+  let readerForSnapshot;
   return {
-    get current() { return { snapshot, status, failure }; },
+    get current() {
+      if (readerForSnapshot?.status === 'DISCONNECTED') this.requireSignIn();
+      return { snapshot, status, failure };
+    },
+    requireSignIn() {
+      readerForSnapshot = null;
+      revision++;
+      status = snapshot ? 'STALE' : 'UNAVAILABLE';
+      failure = 'GOOGLE_SIGN_IN_REQUIRED';
+      return { snapshot, status, failure };
+    },
     clear() {
       revision++;
       snapshot = null;
+      readerForSnapshot = null;
       status = 'NOT_CONFIGURED';
       failure = null;
     },
-    async refresh(reader, resource) {
+    async refresh(reader, resource, profile = 'beltanee') {
+      const ranges = profile === 'data-center' ? dataCenterRanges : beltaneeRanges;
       const current = ++revision;
       status = 'READING';
       failure = null;
       try {
-        const payload = await reader.readSheets(resource, beltaneeRanges.map(([, range]) => range));
-        if (payload.spreadsheetId !== resource || payload.valueRanges?.length !== beltaneeRanges.length) {
+        const payload = await reader.readSheets(resource, ranges.map(([, range]) => range));
+        if (payload.spreadsheetId !== resource || payload.valueRanges?.length !== ranges.length) {
           throw new Error('GOOGLE_PROFILE_INCOMPLETE');
         }
         const datasets = {};
-        for (const [index, [name, range, maxRows, width]] of beltaneeRanges.entries()) {
+        for (const [index, [name, range, maxRows, width]] of ranges.entries()) {
           const result = payload.valueRanges[index];
           const normalizeRange = value => String(value ?? '').replaceAll("'", '');
           if (!result || normalizeRange(result.range) !== normalizeRange(range)
@@ -55,13 +69,20 @@ export function createBeltaneeSession(now = () => new Date()) {
           });
           datasets[name] = { range, rows, faults };
         }
+        const model = profile === 'data-center' ? normalizeDataCenter(datasets) : null;
         const bytes = new TextEncoder().encode(JSON.stringify(datasets));
         const fingerprint = await sha256(bytes);
         if (revision !== current) return this.current;
-        snapshot = { fingerprint, revision: current, readAt: now().toISOString(), observedAt: null, datasets };
-        status = Object.values(datasets).some(item => item.faults.length) ? 'PARTIAL' : 'READ';
+        readerForSnapshot = reader;
+        snapshot = { fingerprint, revision: current, readAt: now().toISOString(), observedAt: model?.assortment.asOf ?? null, datasets, model };
+        status = Object.values(datasets).some(item => item.faults.length) || (model && Object.values(model).some(item => item.complete === false)) ? 'PARTIAL' : 'READ';
       } catch (error) {
         if (revision !== current) return this.current;
+        if (error.message === 'GOOGLE_SIGN_IN_REQUIRED') return this.requireSignIn();
+        if (['GOOGLE_PERMISSION_OR_QUOTA', 'GOOGLE_NOT_FOUND'].includes(error.message)) {
+          snapshot = null;
+          readerForSnapshot = null;
+        }
         status = snapshot ? 'STALE' : 'UNAVAILABLE';
         failure = error.message;
       }

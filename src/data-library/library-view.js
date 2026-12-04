@@ -477,7 +477,8 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     window.setTimeout(() => URL.revokeObjectURL(address), 1000);
   });
   list.textContent = 'Загрузка отчётов…';
-  registry.list().then(loaded => {
+  const refresh = () => registry.list().then(loaded => {
+    loadFailed = false;
     reports = loaded;
   }).catch(error => {
     loadFailed = true;
@@ -487,4 +488,6 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
     list.setAttribute('aria-busy', 'false');
     importButton.disabled = false;
   });
+  document.addEventListener('mw:scanner-import', refresh);
+  refresh();
 }

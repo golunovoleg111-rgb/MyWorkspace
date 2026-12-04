@@ -38,6 +38,13 @@ test('FBO separates a blank control with all regions blank from an observed zero
   assert.equal(blank.tracked_qty, '3');
   assert.equal(blank.transit_return, null);
   assert.equal(blank.regions.every(value => value === null), true);
+  assert.equal(blank.all_warehouses_qty, null);
+  assert.equal(blank.fbo_total_qty, null);
+  assert.equal(zero.all_warehouses_qty, 0);
+  assert.equal(zero.fbo_total_qty, '5');
+  assert.equal(controlled.all_warehouses_qty, 20);
+  assert.equal(controlled.fbo_total_qty, '25');
+  assert.equal(parsed.snapshot.summary.fbo_total, null);
   assert.equal(zero.control_quality, 'CONTROL_MATCHED');
   assert.equal(zero.stock_quality, 'OBSERVED');
   assert.equal(zero.conditional, false);
@@ -233,8 +240,8 @@ test('manifest grants no host at install and external messaging is loopback-only
   const manifest = JSON.parse(await readFile(new URL('../extension/scanner-bridge/manifest.json', import.meta.url), 'utf8'));
   assert.equal(manifest.host_permissions, undefined);
   assert.deepEqual(manifest.externally_connectable, { matches: ['http://127.0.0.1/*'] });
-  assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
-  assert.deepEqual(manifest.permissions, ['scripting']);
+  assert.deepEqual(manifest.optional_host_permissions, ['https://fbswb.tiovskiy.ru/*']);
+  assert.deepEqual(manifest.permissions, ['scripting', 'alarms']);
   assert.equal(scannerOrigin('https://scanner.example'), 'https://scanner.example');
   for (const unsafe of ['https://*', 'https://*.example', 'http://scanner.example', 'https://scanner.example/path',
     'https://scanner.example:444', 'https://user@scanner.example', 'https://scanner.example?x=1']) {

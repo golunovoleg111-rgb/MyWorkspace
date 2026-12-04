@@ -1,5 +1,6 @@
-import { CHANNEL_VERSION, RAW_CHUNK, RAW_LIMIT, validCommand } from './channel.js';
+import { BRIDGE_RELEASE, CHANNEL_VERSION, RAW_CHUNK, RAW_LIMIT, WORKSPACE_URL, validCommand } from './channel.js';
 import { createCheckpointStore } from './checkpoint-store.js';
+import { COLLECTION_WINDOW, MISSED_AFTER } from './monitor.js';
 import { validateFbsInventory } from './validate-fbs-inventory.js';
 import {
   BridgeError, collectBatch, createJob, inspectPoint, inspectScanner, limitedSnapshot, RATE_LIMIT_PAUSE_MS, scannerOrigin,
@@ -7,15 +8,17 @@ import {
 
 const $ = id => document.getElementById(id);
 const form = $('settings');
+$('open-workspace').onclick = () => chrome.tabs.create({ url: WORKSPACE_URL + '#connections?bridge=' + chrome.runtime.id });
 const locked = task => navigator.locks.request('scanner-bridge', { ifAvailable: true }, lock => {
   if (!lock) throw new Error('В другой вкладке Bridge уже выполняется сбор.');
   return task();
 });
-const { state, readJob, saveJob } = createCheckpointStore(indexedDB, IDBKeyRange);
+const { state, readJob, saveJob, readCompleted } = createCheckpointStore(indexedDB, IDBKeyRange);
 
 let config = await state('config');
 let pause = false;
 let active = false;
+let automatic = false;
 let probe = null;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const timestamp = () => new Date().toISOString();
@@ -44,6 +47,7 @@ form.addEventListener('submit', event => {
     createJob(data.scope, 'check', new Date().toISOString());
     if (!await chrome.permissions.request({ origins: [origin + '/*'] })) throw new Error('Доступ не предоставлен.');
     if (config && config.origin !== origin) await chrome.permissions.remove({ origins: [config.origin + '/*'] });
+    if (config && ['origin', 'scope', 'envelope'].some(key => config[key] !== data[key])) await stopMonitor();
     config = data;
     await state('config', config);
     await refreshTabs();
@@ -119,37 +123,51 @@ function progress(job) {
   ].join('\n');
 }
 
-async function run(fresh) {
+async function run(fresh, cycle = null) {
   await locked(async () => {
     if (!config || !$('tabs').value) throw new Error('Укажите адрес и выберите вкладку Scanner.');
     const tabId = Number($('tabs').value);
     let job = await readJob();
     if (fresh) {
       if (!probe || probe.tabId !== tabId) throw new Error('Выполните PRECHECK для выбранной вкладки перед полным сбором.');
-      if (job && !window.confirm('Заменить локальный checkpoint новым сбором? При необходимости сначала скачайте JSON.')) return;
+      if (cycle && job && job.phase !== 'done') throw new Error('В текущем checkpoint есть незавершённый сбор.');
+      if (!cycle && job && !window.confirm('Заменить локальный checkpoint новым сбором? При необходимости сначала скачайте JSON.')) return;
       job = { ...createJob(config.scope, crypto.randomUUID(), new Date().toISOString()), origin: config.origin, envelope: config.envelope };
+      if (cycle) job.monitorSlot = cycle.startAt;
       await saveJob(job);
     }
     if (!job || job.invalidated || job.phase === 'done' || job.scope !== config.scope
         || job.origin !== config.origin || job.envelope !== config.envelope) {
       throw new Error('Этот checkpoint нельзя продолжить. Скачайте его или начните новый сбор.');
     }
+    if (cycle && job.monitorSlot !== cycle.startAt) throw new Error('График не может заменить ручной сбор.');
     if (job.retry_not_before > Date.now()) throw new Error('Сайт попросил отложить повторный запрос.');
     if (!fresh && job.phase !== 'boxes') job.checkScopeOnResume = true;
     pause = false;
     active = true;
+    automatic = Boolean(cycle);
+    job.manualPause = false;
+    const stopped = () => pause || Boolean(cycle && Date.now() >= cycle.startAt + COLLECTION_WINDOW);
     try {
       do {
-        await collectBatch(job, (kind, qr) => request(tabId, kind, qr, { stopped: () => pause }), {
+        if (cycle && !await state('monitor')) break;
+        await collectBatch(job, (kind, qr) => request(tabId, kind, qr, { stopped }), {
           validate: value => validateFbsInventory(new TextEncoder().encode(JSON.stringify(value))).validation_status === 'ACCEPTED',
-          sleep: delay, stopped: () => pause,
+          sleep: delay, stopped,
           async save(value) { await saveJob(value); progress(value); },
         });
-      } while (!pause && !job.snapshot.errors.length && job.phase !== 'done');
+      } while (!stopped() && !job.snapshot.errors.length && job.phase !== 'done');
+      if (pause && job.phase !== 'done') {
+        job.manualPause = true;
+        await saveJob(job);
+      }
       const error = job.snapshot.errors[0]?.code;
       $('status').textContent = ['HTTP_401', 'HTTP_403', 'LOGIN_OR_REDIRECT'].includes(error)
         ? 'Требуется вход или разрешение на сайте Scanner.' : error || 'Checkpoint сохранён.';
-    } finally { active = false; }
+    } finally {
+      active = false;
+      automatic = false;
+    }
   });
 }
 
@@ -207,8 +225,10 @@ $('limited').onclick = () => handle(async () => {
     probe.evidence ? 'scanner-point-limited.json' : 'scanner-summary-limited.json');
 });
 $('reset').onclick = () => handle(() => locked(async () => {
-  if (!await readJob() || !window.confirm('Удалить локальный checkpoint? Сначала скачайте его, если результат нужен.')) return;
-  await saveJob(null);
+  const job = await readJob();
+  if (job && (job.origin !== config?.origin || job.scope !== config?.scope)) throw new Error('Для удаления checkpoint выберите его организацию.');
+  if (!config || !window.confirm('Удалить checkpoint и последний полный снимок этой организации из расширения?')) return;
+  await saveJob(null, config);
   $('progress').textContent = '';
   $('status').textContent = 'Checkpoint удалён.';
 }));
@@ -235,6 +255,58 @@ function saveJson(snapshot, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 const channel = chrome.runtime.connect({ name: 'mw-scanner-internal' });
+const monitorStatus = $('monitor-status');
+const monitorTime = value => new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });
+
+async function showMonitor() {
+  const [monitor, next, notice] = await Promise.all([state('monitor'), state('nextCycle'), state('monitorNotice')]);
+  monitorStatus.textContent = !monitor ? 'График выключен.'
+    : [next && `Следующий запуск: ${monitorTime(next.startAt)} МСК.`, notice].filter(Boolean).join(' ');
+}
+
+async function stopMonitor() {
+  if (automatic) pause = true;
+  await state('monitor', null);
+  channel.postMessage({ monitorConfig: true });
+}
+
+$('monitor-enable').onclick = () => handle(async () => {
+  if (!config || !probe || probe.tabId !== Number($('tabs').value)) throw new Error('Сначала проверьте доступ и организацию через PRECHECK.');
+  if (!window.confirm('Разрешить два полных чтения в день для проверенной организации, пока браузер открыт и Scanner авторизован?')) return;
+  await state('monitor', { origin: config.origin, scope: config.scope });
+  await state('monitorNotice', null);
+  channel.postMessage({ monitorConfig: true });
+});
+$('monitor-disable').onclick = () => handle(stopMonitor);
+
+let cycleRunning = false;
+async function runDueCycle() {
+  if (cycleRunning) return;
+  cycleRunning = true;
+  try {
+    const [cycle, monitor, checkpoint] = await Promise.all([state('dueCycle'), state('monitor'), state('job')]);
+    if (!cycle || !monitor || !config || cycle.scope !== config.scope || cycle.origin !== config.origin
+      || monitor.scope !== cycle.scope || monitor.origin !== cycle.origin) return;
+    if (active) throw new Error('График пропущен: уже идёт сбор.');
+    const resumes = checkpoint?.monitorSlot === cycle.startAt;
+    if (resumes && (checkpoint.manualPause || checkpoint.phase === 'done' || checkpoint.snapshot.errors?.length)) return;
+    if (Date.now() > cycle.startAt + (resumes ? COLLECTION_WINDOW : MISSED_AFTER)) return;
+    if (!resumes && checkpoint && checkpoint.phase !== 'done') throw new Error('График пропущен: есть незавершённый checkpoint.');
+    const candidates = await chrome.tabs.query({ url: config.origin + '/*' });
+    if (candidates.length !== 1) throw new Error('Для графика нужна одна открытая вкладка Scanner.');
+    if (Number($('tabs').value) !== candidates[0].id) await refreshTabs();
+    await precheck();
+    await state('monitorNotice', 'Идёт плановый полный сбор.');
+    await showMonitor();
+    await run(!resumes, cycle);
+    await state('monitorNotice', $('status').textContent);
+  } catch (error) {
+    await state('monitorNotice', explain(error));
+  } finally {
+    cycleRunning = false;
+    await showMonitor();
+  }
+}
 let paired = null;
 let session;
 let raw = null;
@@ -245,6 +317,7 @@ function revokePair(notify = true) {
   paired = null;
   session = null;
   raw = null;
+  $('pair-auto').checked = false;
   $('pair-approve').disabled = $('pair-revoke').disabled = true;
   pairStatus.textContent = 'Сопряжение отключено.';
 }
@@ -255,9 +328,9 @@ $('pair-approve').onclick = () => {
     pairStatus.textContent = 'Настройте доступ и выберите вкладку Scanner.';
     return;
   }
-  paired = { origin: config.origin, scope: config.scope, tabId: Number($('tabs').value) };
+  paired = { origin: config.origin, scope: config.scope, tabId: Number($('tabs').value), auto: $('pair-auto').checked };
   $('pair-approve').disabled = true;
-  pairStatus.textContent = 'Сопряжено с локальной MyWorkspace для выбранной организации.';
+  pairStatus.textContent = 'Сопряжено с рабочей MyWorkspace для выбранной организации.';
   channel.postMessage({ paired: true, session });
 };
 
@@ -266,8 +339,22 @@ async function execute(message) {
     || paired.tabId !== Number($('tabs').value)) throw new Error('PAIR_REQUIRED');
   switch (message.action) {
     case 'STATUS': {
-      const job = await readJob();
-      return { paired: true, active, status: $('status').textContent, phase: job?.phase ?? null };
+      const grant = paired;
+      const [record, complete, monitor, next, notice] = await Promise.all([
+        state('job'), readCompleted(grant.scope, grant.origin, true), state('monitor'), state('nextCycle'), state('monitorNotice'),
+      ]);
+      if (paired !== grant) throw new Error('PAIR_CHANGED');
+      const job = record?.scope === grant.scope && record.origin === grant.origin ? record : null;
+      const checked = probe?.tabId === grant.tabId;
+      return { paired: true, version: BRIDGE_RELEASE, active, status: checked ? $('status').textContent : 'Нужна проверка подключения.',
+        checked, account: grant.scope, phase: job?.phase ?? null, done: job?.counts?.details ?? 0,
+        total: job?.snapshot?.selected_count ?? 0, requests: job?.requests ?? 0,
+        checkpoint: job?.checkpoint_at ?? null, errors: job?.snapshot?.errors?.length ?? 0,
+        nextCycle: monitor?.scope === grant.scope && monitor.origin === grant.origin ? next?.startAt ?? null : null,
+        monitoring: monitor?.scope === grant.scope && monitor.origin === grant.origin ? notice ?? null : null,
+        finished: complete?.finishedAt ?? null,
+        readyJob: grant.auto && complete ? complete.id : null };
+
     }
     case 'PRECHECK':
       await precheck();
@@ -284,6 +371,7 @@ async function execute(message) {
       handle(() => run(true));
       return { requested: true };
     case 'PAUSE':
+    case 'CANCEL':
       pause = true;
       return { requested: true };
     case 'RESUME':
@@ -294,18 +382,27 @@ async function execute(message) {
     case 'RAW_INFO': {
       if (active) throw new Error('PAUSE_BEFORE_TRANSFER');
       const grant = paired;
-      const job = message.limited === true ? null : await readJob();
-      if (job && (job.scope !== grant.scope || job.origin !== grant.origin)) throw new Error('RAW_SCOPE_MISMATCH');
       const limited = message.limited === true;
-      const snapshot = limited
-        ? probe?.evidence && limitedSnapshot(probe, probe.evidence, probe.pointAt, 'POINT_LIMITED')
-        : job?.snapshot;
-      if (!snapshot) throw new Error('NO_RAW');
-      if (!window.confirm('Передать JSON текущего снимка в локальную MyWorkspace?')) throw new Error('USER_CANCELED');
-      if (snapshot.status === 'running') {
-        snapshot.status = 'partial';
-        snapshot.finished_at = job.checkpoint_at;
+      let snapshot;
+      if (message.jobId) {
+        if (limited || grant.auto !== true) throw new Error('AUTO_TRANSFER_NOT_ALLOWED');
+        const complete = await readCompleted(grant.scope, grant.origin);
+        if (complete?.id !== message.jobId || complete?.snapshot.status !== 'completed') throw new Error('AUTO_TRANSFER_NOT_ALLOWED');
+        snapshot = complete.snapshot;
+      } else {
+        const job = limited ? null : await readJob();
+        if (job && (job.scope !== grant.scope || job.origin !== grant.origin)) throw new Error('RAW_SCOPE_MISMATCH');
+        snapshot = limited
+          ? probe?.evidence && limitedSnapshot(probe, probe.evidence, probe.pointAt, 'POINT_LIMITED')
+          : job?.snapshot;
+        if (!snapshot) throw new Error('NO_RAW');
+        if (!window.confirm('Передать JSON текущего снимка в рабочую MyWorkspace?')) throw new Error('USER_CANCELED');
+        if (snapshot.status === 'running') {
+          snapshot.status = 'partial';
+          snapshot.finished_at = job.checkpoint_at;
+        }
       }
+      if (paired !== grant) throw new Error('PAIR_CHANGED');
       const bytes = new TextEncoder().encode(JSON.stringify(snapshot));
       if (!bytes.length || bytes.length > RAW_LIMIT) throw new Error('RAW_LIMIT');
       const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
@@ -330,12 +427,16 @@ async function execute(message) {
 
 channel.onDisconnect.addListener(() => revokePair(false));
 channel.onMessage.addListener(async message => {
+  if (message?.monitor) { handle(runDueCycle); return; }
+  if (message?.monitorConfigured === false) { monitorStatus.textContent = 'Не удалось сохранить график.'; return; }
+  if (message?.monitorConfigured === true) { handle(showMonitor); return; }
   if (message?.revoke) { revokePair(false); return; }
   if (message?.pair) {
     revokePair(false);
     session = message.session;
     $('pair-approve').disabled = $('pair-revoke').disabled = false;
-    pairStatus.textContent = 'Запрос от 127.0.0.1:4173/MyWorkspace/. Проверьте вкладку и организацию.';
+    const workspace = new URL(WORKSPACE_URL);
+    pairStatus.textContent = `Запрос от ${workspace.host}${workspace.pathname}. Проверьте вкладку и организацию.`;
     return;
   }
   if (!validCommand(message) || message.session !== session) return;
@@ -347,3 +448,5 @@ channel.onMessage.addListener(async message => {
 });
 await refreshTabs();
 progress(await readJob());
+await showMonitor();
+if (location.hash === '#monitor') handle(runDueCycle);

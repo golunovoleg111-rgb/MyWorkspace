@@ -15,17 +15,18 @@ export function createBeltaneeSession(now = () => new Date()) {
   let status = 'NOT_CONFIGURED';
   let failure = null;
   let readerForSnapshot;
+  let retryAfter = null;
   return {
     get current() {
       if (readerForSnapshot?.status === 'DISCONNECTED') this.requireSignIn();
-      return { snapshot, status, failure };
+      return { snapshot, status, failure, retryAfter };
     },
     requireSignIn() {
       readerForSnapshot = null;
       revision++;
       status = snapshot ? 'STALE' : 'UNAVAILABLE';
       failure = 'GOOGLE_SIGN_IN_REQUIRED';
-      return { snapshot, status, failure };
+      return { snapshot, status, failure, retryAfter };
     },
     clear() {
       revision++;
@@ -33,12 +34,14 @@ export function createBeltaneeSession(now = () => new Date()) {
       readerForSnapshot = null;
       status = 'NOT_CONFIGURED';
       failure = null;
+      retryAfter = null;
     },
     async refresh(reader, resource, profile = 'beltanee') {
       const ranges = profile === 'data-center' ? dataCenterRanges : beltaneeRanges;
       const current = ++revision;
       status = 'READING';
       failure = null;
+      retryAfter = null;
       try {
         const payload = await reader.readSheets(resource, ranges.map(([, range]) => range));
         if (payload.spreadsheetId !== resource || payload.valueRanges?.length !== ranges.length) {
@@ -85,6 +88,7 @@ export function createBeltaneeSession(now = () => new Date()) {
         }
         status = snapshot ? 'STALE' : 'UNAVAILABLE';
         failure = error.message;
+        retryAfter = error.retryAfter ?? null;
       }
       return this.current;
     },

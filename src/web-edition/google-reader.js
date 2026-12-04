@@ -16,8 +16,13 @@ export function createGoogleReader({ fetcher = globalThis.fetch, now = Date.now 
     if (response.status === 401) { clear(); throw new Error('GOOGLE_SIGN_IN_REQUIRED'); }
     if (response.status === 403) throw new Error('GOOGLE_PERMISSION_OR_QUOTA');
     if (response.status === 404) throw new Error('GOOGLE_NOT_FOUND');
-    if (response.status === 429) throw new Error('GOOGLE_QUOTA');
-    if (!response.ok) throw new Error('GOOGLE_READ_ERROR');
+    if (!response.ok) {
+      const error = new Error(response.status === 429 ? 'GOOGLE_QUOTA' : 'GOOGLE_READ_ERROR');
+      const retry = response.headers?.get('Retry-After');
+      if (retry && /^\d+$/.test(retry)) error.retryAfter = Number(retry) * 1000;
+      else if (retry && Number.isFinite(Date.parse(retry))) error.retryAfter = Math.max(0, Date.parse(retry) - now());
+      throw error;
+    }
     const payload = await response.json();
     if (active !== session) throw new Error('GOOGLE_SESSION_CHANGED');
     if (expires <= now()) { clear(); throw new Error('GOOGLE_SIGN_IN_REQUIRED'); }
@@ -59,7 +64,7 @@ export function createGoogleReader({ fetcher = globalThis.fetch, now = Date.now 
     disconnect(oauth) {
       const previous = token;
       clear();
-      if (previous) oauth?.revoke(previous, () => {});
+      if (previous) oauth?.revoke?.(previous, () => {});
     },
     readSheet(fileId, range) {
       if (typeof range !== 'string' || !range.trim() || range.length > 200) throw new Error('INVALID_SHEET_RANGE');

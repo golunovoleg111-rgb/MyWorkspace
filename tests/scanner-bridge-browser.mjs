@@ -21,13 +21,11 @@ try {
   await page.getByRole('heading', { name: 'Scanner Bridge' }).waitFor({ timeout: 5000 });
   await page.getByText('LIVE_PENDING', { exact: false }).waitFor();
   if (process.env.MW_PREVIEW_URL) {
-    const extensionId = new URL(worker.url()).hostname;
-    const workspace = await browser.newPage();
-    await workspace.goto(process.env.MW_PREVIEW_URL + '#connections');
-    await workspace.getByLabel('ID установленного Scanner Bridge').fill(extensionId);
-    await workspace.getByRole('button', { name: 'Запросить сопряжение' }).click();
+    const tab = browser.waitForEvent('page');
+    await page.getByRole('button', { name: 'Открыть MyWorkspace и подключить Scanner' }).click();
+    const workspace = await tab;
     await page.getByText('Запрос от 127.0.0.1:4173/MyWorkspace/.', { exact: false }).waitFor();
-    assert.equal(await workspace.getByRole('button', { name: 'FULL', exact: true }).count(), 0);
+    assert.equal(await workspace.getByRole('button', { name: 'Полный сбор', exact: true }).count(), 0);
     await page.getByRole('button', { name: 'Разорвать сопряжение' }).click();
     await workspace.getByText('Связь закрыта.', { exact: false }).waitFor();
   }

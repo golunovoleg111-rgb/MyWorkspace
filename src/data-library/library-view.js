@@ -392,8 +392,8 @@ export function mountDataLibrary(root, registry = createReportRegistry(createInd
         placeholder: 'Артикул или размер', searchFields: ['seller_article', 'size_raw'],
         columns: isOrders
           ? [['seller_article', 'Артикул'], ['size_raw', 'Размер'], ['status_raw', 'Статус'], ['row', 'Строка XLSX']]
-          : [['barcode', 'Баркод'], ['seller_article', 'Артикул'], ['rf_qty', 'РФ'], ['transit_customer', 'К получателям'],
-            ['transit_return', 'Возвраты'], ['tracked_qty', 'Условный итог'], ['excluded_qty', 'Вне РФ'], ['stock_quality', 'Качество склада'], ['control_quality', 'Контроль J'], ['row', 'Строка XLSX']],
+          : [['barcode', 'Баркод'], ['seller_article', 'Артикул'], ['all_warehouses_qty', 'Все склады WB'], ['transit_customer', 'К получателям'],
+            ['transit_return', 'Возвраты'], ['fbo_total_qty', 'Итого FBO'], ['stock_quality', 'Качество склада'], ['control_quality', 'Контроль J'], ['row', 'Строка XLSX']],
         async load() { return (await registry.inspect(report)).snapshot; },
       });
     }

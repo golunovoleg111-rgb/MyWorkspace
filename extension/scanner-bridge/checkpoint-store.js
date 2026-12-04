@@ -60,7 +60,14 @@ export function createCheckpointStore(indexedDB, keyRange) {
         });
       });
     },
-    saveJob(job) {
+    readCompleted(scope, origin, metadataOnly = false) {
+      return transact('readonly', (state, _, accept) => {
+        const key = [metadataOnly ? 'completed-meta' : 'completed-raw', origin, scope].join('|');
+        const request = state.get(key);
+        request.onsuccess = () => accept(request.result);
+      });
+    },
+    saveJob(job, clearCompleted) {
       return transact('readwrite', (state, evidence, accept, callback) => {
         const read = state.get('job');
         read.onsuccess = callback(() => {
@@ -68,7 +75,15 @@ export function createCheckpointStore(indexedDB, keyRange) {
           if (previous?.id && previous.id !== job?.id && previous.evidenceVersion) {
             evidence.delete(keyRange.bound([previous.id], [previous.id, []], false, true));
           }
-          if (!job) { state.delete('job'); return; }
+          if (!job) {
+            state.delete('job');
+            if (clearCompleted) {
+              const suffix = [clearCompleted.origin, clearCompleted.scope].join('|');
+              state.delete('completed-meta|' + suffix);
+              state.delete('completed-raw|' + suffix);
+            }
+            return;
+          }
           const counts = {};
           const snapshot = { ...job.snapshot };
           for (const field of FIELDS) {
@@ -80,6 +95,16 @@ export function createCheckpointStore(indexedDB, keyRange) {
             delete snapshot[field];
           }
           state.put({ ...job, snapshot, counts, evidenceVersion: 1 }, 'job');
+          if (job.phase === 'done' && job.snapshot.status === 'completed' && job.origin && job.scope) {
+            const suffix = [job.origin, job.scope].join('|');
+            const metadata = { id: job.id, finishedAt: job.snapshot.finished_at };
+            const previousComplete = state.get('completed-meta|' + suffix);
+            previousComplete.onsuccess = callback(() => {
+              if (previousComplete.result?.finishedAt >= metadata.finishedAt) return;
+              state.put(metadata, 'completed-meta|' + suffix);
+              state.put({ id: job.id, snapshot: job.snapshot }, 'completed-raw|' + suffix);
+            });
+          }
         });
       });
     },

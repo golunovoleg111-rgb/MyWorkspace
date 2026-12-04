@@ -1,9 +1,11 @@
-import { CHANNEL_VERSION, LOCAL_WORKSPACE, RAW_CHUNK, RAW_LIMIT } from '../../extension/scanner-bridge/channel.js';
+import { CHANNEL_VERSION, WORKSPACE_URL, RAW_CHUNK, RAW_LIMIT, verifyWorkspaceUrl } from '../../extension/scanner-bridge/channel.js';
 import { validateFbsInventory } from '../data-library/validate-fbs-inventory.js';
 import { sha256 } from '../web-edition/run-storage.js';
 
+export const workspaceUrl = verifyWorkspaceUrl(import.meta.env?.VITE_MW_WORKSPACE_URL || WORKSPACE_URL);
+
 export function localScannerAvailable(location) {
-  return location?.origin + location?.pathname === LOCAL_WORKSPACE && !location.search;
+  return location?.origin + location?.pathname === workspaceUrl.href && !location.search;
 }
 
 export function scannerClient(runtime, extensionId, callbacks) {
@@ -58,8 +60,8 @@ export function scannerClient(runtime, extensionId, callbacks) {
   };
 }
 
-export async function receiveScannerRaw(client, registry, limited) {
-  const descriptor = await client.send('RAW_INFO', { limited });
+export async function receiveScannerRaw(client, registry, limited, jobId) {
+  const descriptor = await client.send('RAW_INFO', { limited, jobId });
   if (!descriptor || !/^[0-9a-f-]{36}$/i.test(descriptor.id) || !/^[a-f0-9]{64}$/.test(descriptor.sha256)
     || !Number.isSafeInteger(descriptor.size) || descriptor.size < 1 || descriptor.size > RAW_LIMIT
     || descriptor.limited !== limited || !/^STORAGE:[\w-]+:$/.test(descriptor.scope)) throw new Error('Некорректный заголовок передачи.');
@@ -77,7 +79,7 @@ export async function receiveScannerRaw(client, registry, limited) {
     if (await sha256(storage) !== descriptor.sha256) throw new Error('Контрольная сумма JSON не совпадает.');
     const payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(storage));
     const validation = validateFbsInventory(storage);
-    if (validation.validation_status === 'QUARANTINE' || (limited && validation.validation_status === 'ACCEPTED')
+    if (validation.validation_status === 'QUARANTINE' || (jobId && validation.validation_status !== 'ACCEPTED') || (limited && validation.validation_status === 'ACCEPTED')
       || !Array.isArray(payload.boxes) || !payload.boxes.length || payload.boxes.some(box =>
         typeof box.qr_code !== 'string' || !box.qr_code.startsWith(descriptor.scope))) throw new Error('Снимок не соответствует согласованной организации или полноте.');
     const name = `scanner-${limited ? 'point-' : ''}${descriptor.sha256.slice(0, 12)}.json`;

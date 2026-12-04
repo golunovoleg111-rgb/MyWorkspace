@@ -41,11 +41,14 @@ try {
   }
   await page.goto(url + '#connections');
   const profile = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Google Sheets · профиль Beltanee', exact: true }) }).last();
-  await profile.getByLabel('OAuth Client ID').fill('fixture.apps.googleusercontent.com');
-  await profile.getByLabel('ID закрытой таблицы').fill(source.spreadsheetId);
-  await profile.getByLabel('Схема источника').selectOption('data-center');
-  await profile.getByRole('button', { name: 'Подготовить подключение' }).click();
-  await profile.getByRole('button', { name: 'Войти и прочитать' }).click();
+  await profile.getByText('Загрузить приватный профиль').click();
+  await profile.getByLabel('Приватный профиль MyWorkspace').setInputFiles({
+    name: 'profile.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ version: 1, workspace: url, client: 'fixture.apps.googleusercontent.com',
+      resource: source.spreadsheetId, profile: 'data-center' })),
+  });
+  await profile.getByLabel('Приватный профиль MyWorkspace').waitFor({ state: 'hidden' });
+  await profile.getByRole('button', { name: 'Войти через Google' }).click();
   await profile.getByRole('status').filter({ hasText: 'READ' }).waitFor();
   await save('CONNECTIONS');
   await page.goto(url + '#home');
@@ -96,9 +99,9 @@ try {
   await page.clock.fastForward(61_000);
   await page.locator('#trends').getByText('STALE · Снимок', { exact: false }).waitFor();
   await page.getByRole('link', { name: 'Войти в Google' }).click();
-  await profile.getByRole('button', { name: 'Обновить снимок' }).click();
-  await profile.getByRole('status').filter({ hasText: 'Войдите в Google для чтения' }).waitFor();
-  await profile.getByRole('button', { name: 'Выйти из профиля' }).click();
+  assert.ok(await profile.getByRole('button', { name: 'Обновить снимок' }).isDisabled());
+  await profile.getByRole('status').filter({ hasText: 'Войдите в Google снова' }).waitFor();
+  await profile.getByRole('button', { name: 'Отключить', exact: true }).click();
   await page.goto(url + '#trends');
   await page.getByRole('heading', { name: 'Снимок Google недоступен' }).waitFor();
   assert.deepEqual(errors, []);

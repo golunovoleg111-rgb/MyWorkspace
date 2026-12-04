@@ -68,7 +68,7 @@ try {
   assert.ok(!(await page.locator('body').innerText()).includes(PRIVATE_CANARY));
   await page.getByRole('button', { name: 'Остатки FBO' }).click();
   assert.match(await page.locator('.web-data').innerText(), /SEMANTICS_PENDING/);
-  assert.match(await page.locator('.web-data').innerText(), /Условный итог FBO/);
+  assert.match(await page.locator('.web-data').innerText(), /Итого FBO/);
   if (screenshots) await page.screenshot({ path: join(screenshots, `${screenshotPrefix}_ANALYTICS.png`), fullPage: true });
 
   await page.goto(url + '#control');

@@ -4,15 +4,17 @@
 <body>
 <main>
 <h1>Scanner Bridge</h1>
-<p>Откройте Scanner в отдельной авторизованной вкладке. Передайте снимок в MyWorkspace через скачивание и импорт JSON.</p>
+<p>Откройте Scanner в отдельной авторизованной вкладке. Подключите MyWorkspace из расширения. Скачивание JSON доступно при сбое связи.</p>
 <section>
-<h2>Сопряжение с локальной MyWorkspace</h2>
+<h2>Сопряжение с MyWorkspace</h2>
+<button id="open-workspace" type="button">Открыть MyWorkspace и подключить Scanner</button>
 <p id="pair-status" role="status">Ожидаем запрос с локальной MyWorkspace.</p>
+<label><span><input id="pair-auto" type="checkbox"> Разрешить автоматический приём завершённого снимка во время этого сопряжения</span></label>
 <button id="pair-approve" type="button" disabled>Подтвердить сопряжение для выбранной организации</button>
 <button id="pair-revoke" type="button" disabled>Разорвать сопряжение</button>
 </section>
 <form id="settings">
-<label>Разрешённый HTTPS origin <input name="origin" type="url" required placeholder="https://scanner.example"></label>
+<label>Разрешённый HTTPS origin <input name="origin" type="url" required value="https://fbswb.tiovskiy.ru" readonly></label>
 <label>Префикс QR организации <input name="scope" required placeholder="STORAGE:ACCOUNT:"></label>
 <label>Подтверждённая форма списка boxes <select name="envelope" required><option value="">Выберите после локальной проверки</option><option value="array">Массив верхнего уровня</option><option value="boxes">Объект с массивом boxes</option></select></label>
 <button>Разрешить доступ к указанному сайту</button>
@@ -28,8 +30,15 @@
 <button id="point" type="button" disabled>POINT · прочитать ячейку</button>
 <button id="limited" type="button" disabled>Скачать LIMITED JSON</button>
 </section>
+<section>
+<h2>Сбор по графику</h2>
+<p>Целевые сроки — 10:30 и 18:30 МСК, запуск за 45 минут. Нужна открытая авторизованная вкладка Scanner. Сбор выполняется в пределах выбранной организации.</p>
+<button id="monitor-enable" type="button">Разрешить сбор по графику</button>
+<button id="monitor-disable" type="button">Остановить сбор по графику</button>
+<p id="monitor-status" role="status">График выключен.</p>
+</section>
 <h2>Полный сбор</h2>
-<div><button id="start" type="button">Новый полный сбор</button> <button id="resume" type="button">Продолжить</button> <button id="pause" type="button">Пауза</button> <button id="reset" type="button">Удалить checkpoint</button> <button id="download" type="button">Скачать JSON</button></div>
+<div><button id="start" type="button">Новый полный сбор</button> <button id="resume" type="button">Продолжить</button> <button id="pause" type="button">Пауза</button> <button id="reset" type="button">Удалить checkpoint и очередь этого кабинета</button> <button id="download" type="button">Скачать JSON</button></div>
 <p id="status" role="status">LIVE_PENDING · Вход проверяется при запросе.</p>
 <pre id="progress"></pre>
 </main><script type="module" src="bridge.js"></script>
